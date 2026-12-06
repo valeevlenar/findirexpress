@@ -15,8 +15,6 @@ from app.managers.managers_handlers import managers_router
 from app.reports.report_handlers import report_router
 from app.scheduler import scheduler
 from app.main_bot.main_bot import bot
-from app.support.support_bot import support_bot
-from app.support.support_handlers import support_router
 from app.main_bot.cost_of_sales_handlers import cost_of_sales_router
 from app.logger import setup_logging
 from app.bot_access import PrivateBotAccess, allowed_telegram_users
@@ -36,17 +34,15 @@ def build_dispatchers():
     admin_dp = Dispatcher(bot=admin_bot, storage=MemoryStorage())
     admin_dp.include_router(admin_router)
 
-    support_dp = Dispatcher(bot=support_bot, storage=MemoryStorage())
-    support_dp.include_router(support_router)
 
-    for dispatcher in (dp, admin_dp, support_dp):
+    for dispatcher in (dp, admin_dp):
         dispatcher.update.outer_middleware(bot_access)
-    return dp, admin_dp, support_dp
+    return dp, admin_dp
 
 
 async def main():
     setup_logging()
-    dp, admin_dp, support_dp = build_dispatchers()
+    dp, admin_dp = build_dispatchers()
     # 1. Получаем прокси из .env вместо жесткого хардкода
     proxy_url = os.getenv("PROXY_URL")
 
@@ -55,7 +51,6 @@ async def main():
         logging.info("Запуск ботов через прокси")
         bot.session = AiohttpSession(proxy=proxy_url)
         admin_bot.session = AiohttpSession(proxy=proxy_url)
-        support_bot.session = AiohttpSession(proxy=proxy_url)
     else:
         logging.info("Запуск ботов напрямую (без прокси через локальный VPN)")
 
@@ -66,11 +61,9 @@ async def main():
     try:
         await bot.delete_webhook()
         await admin_bot.delete_webhook()
-        await support_bot.delete_webhook()
         await asyncio.gather(
             dp.start_polling(bot),
             admin_dp.start_polling(admin_bot),
-            support_dp.start_polling(support_bot)
         )
     except Exception:
         logging.exception("Сбой запуска или работы Telegram-ботов")
@@ -78,7 +71,6 @@ async def main():
     finally:
         await bot.session.close()
         await admin_bot.session.close()
-        await support_bot.session.close()
         scheduler.shutdown()
 
 

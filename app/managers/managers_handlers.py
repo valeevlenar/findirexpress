@@ -5,10 +5,9 @@ from aiogram.fsm.context import FSMContext
 import logging
 
 from app.admin.admin_message import send_message_to_admin
-from app.checks import check_user_status, check_user_companies, check_active_subscription, \
-    check_user_access_to_managers_for_user_tg_id
+from app.checks import check_user_status, check_user_companies, check_user_access_to_managers_for_user_tg_id
 from app.database.support_functions import delete_one_messages, get_company_name_by_seller_id, get_user_by_tg_id
-from app.main_bot.handlers import register_company_text, register_user_text, no_active_subscription_text
+from app.main_bot.handlers import register_company_text, register_user_text
 from app.main_bot.keyboards import create_companies_keyboard
 import app.main_bot.keyboards as kb
 from app.managers.managers_functions import generate_managers_invite_link, create_my_managers_list, get_managers_list, \
@@ -64,23 +63,17 @@ async def managers_main(callback:CallbackQuery, state:FSMContext):
                                'cost_access': False,
                                'price_control_access': False}
             await state.update_data(access_settings=access_settings)
-            if await check_active_subscription(seller_id=int(callback.data)):
-                await state.set_state(Managers_addition.access_settings_update)
-                message_text = (f'Настройка роли менеджера!'
-                                f'\nПо умолчанию все менеджеры получают доступ к отчетам и подпискам.'
-                                f'\nВы можете отдельно по каждому менеджеру настроить доступ к обновлению себестоимости, '
-                                f'api-ключей, и доступ к функции "Контроль цен".'
-                                f'\n'
-                                f'\nВыберите соответствующие настройки ниже и затем нажмите кнопку "Сохранить настройки"')
-                manager_access_setting_buttons = await create_managers_access_settings_keyboard(manager_id=None,
-                                                                                                access_settings=access_settings)
-                await callback.message.answer(text=message_text, reply_markup=manager_access_setting_buttons.as_markup(),
-                                              parse_mode=ParseMode.HTML)
-
-            else:
-                await state.clear()
-                await callback.message.answer(no_active_subscription_text,
-                                              reply_markup=kb.main_kb(callback.message.from_user.id))
+            await state.set_state(Managers_addition.access_settings_update)
+            message_text = (f'Настройка роли менеджера!'
+                            f'\nПо умолчанию все менеджеры получают доступ к отчетам и подпискам.'
+                            f'\nВы можете отдельно по каждому менеджеру настроить доступ к обновлению себестоимости, '
+                            f'api-ключей, и доступ к функции "Контроль цен".'
+                            f'\n'
+                            f'\nВыберите соответствующие настройки ниже и затем нажмите кнопку "Сохранить настройки"')
+            manager_access_setting_buttons = await create_managers_access_settings_keyboard(manager_id=None,
+                                                                                            access_settings=access_settings)
+            await callback.message.answer(text=message_text, reply_markup=manager_access_setting_buttons.as_markup(),
+                                          parse_mode=ParseMode.HTML)
         else:
             seller_title = await get_company_name_by_seller_id(seller_id=int(callback.data))
             await state.clear()
@@ -196,22 +189,17 @@ async def managers_main(callback:CallbackQuery, state:FSMContext):
                                                               user_tg_id=int(callback.from_user.id)):
             seller_id = int(callback.data)
             await state.update_data(seller_id = seller_id)
-            if await check_active_subscription(seller_id=seller_id):
-                managers_list_buttons = await create_managers_keyboard(seller_id)
-                managers_list = await get_managers_list(seller_id=seller_id)
-                if managers_list:
-                    await state.set_state(Managers_deletion.manager_id)
-                    await callback.message.answer("Выберите менеджера, которого хотите удалить:",
-                                                  reply_markup=managers_list_buttons.as_markup())
-                else:
-                    await state.clear()
-                    seller_title = await get_company_name_by_seller_id(seller_id=seller_id)
-                    await callback.message.answer(f'У Вас нет назначенных менеджеров в компании {seller_title}.',
-                                                  reply_markup=managers_main_keyboard)
+            managers_list_buttons = await create_managers_keyboard(seller_id)
+            managers_list = await get_managers_list(seller_id=seller_id)
+            if managers_list:
+                await state.set_state(Managers_deletion.manager_id)
+                await callback.message.answer("Выберите менеджера, которого хотите удалить:",
+                                              reply_markup=managers_list_buttons.as_markup())
             else:
                 await state.clear()
-                await callback.message.answer(no_active_subscription_text,
-                                              reply_markup=kb.main_kb(callback.message.from_user.id))
+                seller_title = await get_company_name_by_seller_id(seller_id=seller_id)
+                await callback.message.answer(f'У Вас нет назначенных менеджеров в компании {seller_title}.',
+                                              reply_markup=managers_main_keyboard)
         else:
             seller_title = await get_company_name_by_seller_id(seller_id=int(callback.data))
             await state.clear()
@@ -283,22 +271,17 @@ async def managers_main(callback:CallbackQuery, state:FSMContext):
                                                               user_tg_id=int(callback.from_user.id)):
             seller_id = int(callback.data)
             await state.update_data(seller_id = seller_id)
-            if await check_active_subscription(seller_id=seller_id):
-                managers_list_buttons = await create_managers_keyboard(seller_id)
-                managers_list = await get_managers_list(seller_id=seller_id)
-                if managers_list:
-                    await state.set_state(Managers_change_access_settings.manager_id)
-                    await callback.message.answer("Выберите менеджера, по которому хотите изменить настройки доступа:",
-                                                  reply_markup=managers_list_buttons.as_markup())
-                else:
-                    await state.clear()
-                    seller_title = await get_company_name_by_seller_id(seller_id=seller_id)
-                    await callback.message.answer(f'У Вас нет назначенных менеджеров в компании {seller_title}.',
-                                                  reply_markup=managers_main_keyboard)
+            managers_list_buttons = await create_managers_keyboard(seller_id)
+            managers_list = await get_managers_list(seller_id=seller_id)
+            if managers_list:
+                await state.set_state(Managers_change_access_settings.manager_id)
+                await callback.message.answer("Выберите менеджера, по которому хотите изменить настройки доступа:",
+                                              reply_markup=managers_list_buttons.as_markup())
             else:
                 await state.clear()
-                await callback.message.answer(no_active_subscription_text,
-                                              reply_markup=kb.main_kb(callback.message.from_user.id))
+                seller_title = await get_company_name_by_seller_id(seller_id=seller_id)
+                await callback.message.answer(f'У Вас нет назначенных менеджеров в компании {seller_title}.',
+                                              reply_markup=managers_main_keyboard)
         else:
             seller_title = await get_company_name_by_seller_id(seller_id=int(callback.data))
             await state.clear()
@@ -317,24 +300,17 @@ async def managers_main(callback:CallbackQuery, state:FSMContext):
         await state.update_data(access_settings=access_settings)
         data = await state.get_data()
         seller_id = data['seller_id']
-        if await check_active_subscription(seller_id=seller_id):
-            await state.set_state(Managers_change_access_settings.access_settings_update)
-            message_text = (f'Настройка роли менеджера!'
-                            f'\nПо умолчанию все менеджеры получают доступ к отчетам и подпискам.'
-                            f'\nВы можете отдельно по каждому менеджеру настроить доступ к обновлению себестоимости, '
-                            f'api-ключей, и доступ к функции "Контроль цен".'
-                            f'\n'
-                            f'\nВыберите соответствующие настройки ниже и затем нажмите кнопку "Сохранить настройки"')
-            manager_access_setting_buttons = await create_managers_access_settings_keyboard(manager_id=int(callback.data),
-                                                                                            access_settings=access_settings)
-            await callback.message.answer(text=message_text, reply_markup=manager_access_setting_buttons.as_markup(),
-                                          parse_mode=ParseMode.HTML)
-
-        else:
-
-            await state.clear()
-            await callback.message.answer(no_active_subscription_text,
-                                          reply_markup=kb.main_kb(callback.message.from_user.id))
+        await state.set_state(Managers_change_access_settings.access_settings_update)
+        message_text = (f'Настройка роли менеджера!'
+                        f'\nПо умолчанию все менеджеры получают доступ к отчетам и подпискам.'
+                        f'\nВы можете отдельно по каждому менеджеру настроить доступ к обновлению себестоимости, '
+                        f'api-ключей, и доступ к функции "Контроль цен".'
+                        f'\n'
+                        f'\nВыберите соответствующие настройки ниже и затем нажмите кнопку "Сохранить настройки"')
+        manager_access_setting_buttons = await create_managers_access_settings_keyboard(manager_id=int(callback.data),
+                                                                                        access_settings=access_settings)
+        await callback.message.answer(text=message_text, reply_markup=manager_access_setting_buttons.as_markup(),
+                                      parse_mode=ParseMode.HTML)
     except Exception as e:
         # Запись ошибки в лог
         logging.exception("An error occurred: %s", exc_info=e)

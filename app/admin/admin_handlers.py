@@ -17,36 +17,24 @@ from app.admin.restore_goods_cost import restore_goods_cost_names
 from app.admin.temp_functions import get_brand_to_goods_cost, make_brand_name_upper_case
 from app.database.check_allocation_functions import get_wrong_paid_acceptance_items, \
     get_wrong_marketing_allocation_items
-from app.database.classes.goods_cost_template import Goods_cost_template
-from app.database.dates_functions import get_latest_weekly_report_sent_date
-from app.get_data.get_marketing_stats import get_marketing_stats_from_wb
-from app.get_data.get_paid_acceptance import get_paid_acceptance_costs_by_seller
 from app.get_data.get_sales_data import get_and_check_sales_report
-from app.main_bot.main_bot import bot
 
 from app.admin.admin_functions import admin_recalculate_pl_results_for_three_months, \
     admin_recalculate_pl_results_for_three_months_for_seller_id, send_message_to_all_users, \
     admin_recalculate_pl_results_for_seller_id_from_date
-from app.admin.admin_keyboards import admin_kb, tech_admin_menu, companies_and_subscriptions, cancel, \
-    promocodes_kb, promocodes_types, admin_approve, referral_kb, sending_messages_kb
+from app.admin.admin_keyboards import admin_kb, tech_admin_menu, companies_and_subscriptions, cancel, sending_messages_kb
 
-from app.admin.admin_referrals import check_referral_channel_exist, create_referral_channel
 from app.admin.admin_reports import system_status_prep, admin_stocks_download_status
-from app.admin.promo_admin_functions import create_new_promocode, get_promocodes_list_str, delete_promocode, \
-    get_promocode_data_str, create_active_promocodes_keyboard
 from app.app_logic import main_regular_reporting_function, run_with_semaphore, check_storage_costs_allocation
 from app.data_clerance.deletion_in_db import delete_data_by_seller_id
 from app.database.models import async_session, Seller, Marketing_costs_wb
-from app.database.requests import set_cost_to_stock, check_cost
+from app.database.requests import set_cost_to_stock
 from app.database.support_functions import delete_one_messages, block_seller, get_company_name_by_seller_id
 from app.dates import start_for_downloading_data_func, end_of_Reporting_Week_func, start_of_Reporting_Week_func, \
     start_of_Prior_Week_func, end_of_Prior_Week_func
 from app.get_data.marketing import allocate_marketing_costs_to_sku, check_marketing_costs_allocation
-from app.payments.invoices import check_invoices_status
 from app.reports.weekly_finreport import get_weekly_pl
 from app.reports.reporting_functions import get_db_to_excel, save_stocks_to_excel
-from app.subscriptions.subscriptions_functions import check_subscriptions_dates, \
-    check_subscriptions_status, new_promo_subscription
 from app.wrappers import with_session
 
 admin_router = Router()
@@ -180,7 +168,7 @@ async def recalculate_pl (callback: CallbackQuery):
     await callback.message.answer('Выполнено!')
 
 # Меню операции с компаниями
-@admin_router.message(F.text == 'Компании и подписки')
+@admin_router.message(F.text == 'Компании')
 async def admin_menu (message: Message):
     await delete_one_messages(message)
     if is_bot_admin(message.from_user.id):
@@ -199,50 +187,9 @@ async def admin_func (callback:CallbackQuery, state:FSMContext):
         await callback.message.answer('У вас нет никаких прав!!!')
 
 # Даем промо подписку
-@admin_router.callback_query(F.data == 'promo_subscription')
-async def admin_func (callback:CallbackQuery, state:FSMContext):
-    await delete_one_messages(callback.message)
-    if is_bot_admin(callback.from_user.id):
-        await state.set_state(Promo_Subscription.seller_inn)
-        await callback.message.answer('Введите ИНН селлера кому хотите дать промо-подписку', reply_markup=cancel)
-    else:
-        await callback.message.answer('У вас нет никаких прав!!!')
 
-@admin_router.message(F.text, Promo_Subscription.seller_inn)
-async def admin_func (message:Message, state:FSMContext):
-    await delete_one_messages(message)
-    if is_bot_admin(message.from_user.id):
-        await state.update_data(seller_inn = message.text)
-        await state.set_state(Promo_Subscription.duration)
-        await message.answer('Введите срок, на который хотите дать промо-подписку', reply_markup=cancel)
-    else:
-        await message.answer('У вас нет никаких прав!!!')
 
-@admin_router.message(F.text, Promo_Subscription.duration)
-async def admin_func (message:Message, state:FSMContext):
-    await delete_one_messages(message)
-    if is_bot_admin(message.from_user.id):
-        await state.update_data(duration = message.text)
-        data = await state.get_data()
-        await state.set_state(Promo_Subscription.approve)
-        await message.answer(f'Подтвердите предоставление промо-подписки:'
-                             f'\nseller_inn: {data['seller_inn']}'
-                             f'\nсрок: {data['duration']} мес.', reply_markup=admin_approve)
-    else:
-        await message.answer('У вас нет никаких прав!!!')
 
-@admin_router.callback_query(F.data =='approve', Promo_Subscription.approve)
-async def admin_func (callback:CallbackQuery, state:FSMContext):
-    await delete_one_messages(callback.message)
-    if is_bot_admin(callback.from_user.id):
-        data = await state.get_data()
-        await state.clear()
-        await new_promo_subscription(data=data)
-        await callback.message.answer(f'Промо-подписка предоставлена!'
-                             f'\nseller_inn: {data['seller_inn']}'
-                             f'\nсрок: {data['duration']} мес.', reply_markup=admin_kb(callback.message.from_user.id))
-    else:
-        await callback.answer('У вас нет никаких прав!!!')
 
 
 @admin_router.message(F.text, Block_company.seller_id)
@@ -294,34 +241,10 @@ async def save_stocks (callback: CallbackQuery):
         await callback.message.answer('У вас нет никаких прав!!!')
 
 # Проверяем подписки вручную
-@admin_router.callback_query(F.data == 'check_subscriptions')
-async def check_subscriptions (callback: CallbackQuery):
-    if is_bot_admin(callback.from_user.id):
-        await callback.message.delete()
-        await check_subscriptions_status()
-        await callback.message.answer('Выполнено!')
-    else:
-        await callback.message.answer('У вас нет никаких прав!!!')
 
 # Проверяем подписки вручную
-@admin_router.callback_query(F.data == 'check_subscriptions_dates')
-async def check_subscriptions (callback: CallbackQuery):
-    if is_bot_admin(callback.from_user.id):
-        await callback.message.delete()
-        await check_subscriptions_dates()
-        await callback.message.answer('Выполнено!')
-    else:
-        await callback.message.answer('У вас нет никаких прав!!!')
 
 # Проверяем подписки вручную
-@admin_router.callback_query(F.data == 'check_invoices_status')
-async def check_invoices (callback: CallbackQuery):
-    if is_bot_admin(callback.from_user.id):
-        await callback.message.delete()
-        await check_invoices_status()
-        await callback.message.answer('Выполнено!')
-    else:
-        await callback.message.answer('У вас нет никаких прав!!!')
 
 # Заполнить себестоимость в таблице Stock
 @admin_router.callback_query(F.data == 'set_cost_for_stock')
@@ -345,224 +268,45 @@ async def set_cost_for_stocks (callback: CallbackQuery):
             await callback.message.answer('У вас нет никаких прав!!!')
 
 # Меню операции с компаниями
-@admin_router.message(F.text == 'Промокоды')
-async def promocodes (message: Message):
-    await delete_one_messages(message)
-    if is_bot_admin(message.from_user.id):
-        await message.answer('Выберите пункт меню', reply_markup=promocodes_kb)
-    else:
-        await message.answer('У вас нет никаких прав!!!')
 
 # создание нового промокода
-@admin_router.callback_query(F.data == 'create_promocode')
-async def promocodes (callback: CallbackQuery, state:FSMContext):
-    await delete_one_messages(callback.message)
-    await state.set_state(PromocodeCreation.code_title)
-    await callback.message.answer(f'Введите название промокода', reply_markup=cancel)
 
 # создание нового промокода
-@admin_router.message(F.text, PromocodeCreation.code_title)
-async def promocodes (message: Message, state:FSMContext):
-    await delete_one_messages(message)
-    await state.update_data(code_title=message.text)
-    await state.set_state(PromocodeCreation.promo_type)
-    await message.answer(f'Выберите тип промокода', reply_markup=promocodes_types)
 
 # создание нового промокода
-@admin_router.callback_query(F.data, PromocodeCreation.promo_type)
-async def promocodes (callback: CallbackQuery, state:FSMContext):
-    await delete_one_messages(callback.message)
-    await state.update_data(promo_type=str(callback.data))
-    if str(callback.data) == 'percentage':
-        await state.update_data(discount_amount = 0)
-        await state.set_state(PromocodeCreation.discount_percentage)
-        await callback.message.answer(f'Укажите размер скидки в %', reply_markup=cancel)
-    elif str(callback.data) == 'amount':
-        await state.update_data(discount_percentage=0)
-        await state.set_state(PromocodeCreation.discount_amount)
-        await callback.message.answer(f'Укажите величину скидки в руб.', reply_markup=cancel)
 
 # создание нового промокода
-@admin_router.message(F.text, PromocodeCreation.discount_percentage)
-async def promocodes (message: Message, state:FSMContext):
-    await delete_one_messages(message)
-    await state.update_data(discount_percentage = float(str(message.text).replace("%","").replace(",","."))/100)
-    await state.set_state(PromocodeCreation.max_usage_number)
-    await message.answer(f'Введите максимальное количество использования промо-кодов', reply_markup=cancel)
 
 # создание нового промокода
-@admin_router.message(F.text, PromocodeCreation.discount_amount)
-async def promocodes (message: Message, state:FSMContext):
-    await delete_one_messages(message)
-    await state.update_data(discount_amount=float(message.text))
-    await state.set_state(PromocodeCreation.max_usage_number)
-    await message.answer(f'Введите максимальное количество использования промо-кодов', reply_markup=cancel)
 
 # создание нового промокода
-@admin_router.message(F.text, PromocodeCreation.max_usage_number)
-async def promocodes (message: Message, state:FSMContext):
-    await delete_one_messages(message)
-    await state.update_data(max_usage_number=int(message.text))
-    await state.set_state(PromocodeCreation.max_budget)
-    await message.answer(f'Укажите максимальный бюджет на кампанию', reply_markup=cancel)
 
 # создание нового промокода
-@admin_router.message(F.text, PromocodeCreation.max_budget)
-async def promocodes (message: Message, state:FSMContext):
-    await delete_one_messages(message)
-    await state.update_data(max_budget=float(message.text))
-    await state.set_state(PromocodeCreation.expires_at)
-    await message.answer(f'Укажите дату окончания действия промокода в формате 31.12.2024', reply_markup=cancel)
 
 # создание нового промокода
-@admin_router.message(F.text, PromocodeCreation.expires_at)
-async def promocodes (message: Message, state:FSMContext):
-    await delete_one_messages(message)
-    await state.update_data(expires_at=message.text)
-    data = await state.get_data()
-    await state.set_state(PromocodeCreation.approve)
-    max_budget = data['max_budget']
-    max_budget = '{:,.0f}'.format(max_budget).replace(',', ' ')
-    await message.answer(f'Подтвердите создание промокода:'
-                         f'\nНазвание: {data['code_title']}'
-                         f'\nТип: {data['promo_type']}'
-                         f'\nПроцент скидки: {data['discount_percentage']}'
-                         f'\nСумма скидки: {data['discount_amount']} руб. '
-                         f'\nКол-во использований: {data['max_usage_number']}'
-                         f'\nБюджет на кампанию: {max_budget} руб.'
-                         f'\nСрок действия до: {data['expires_at']}', reply_markup=admin_approve)
 
 # создание нового промокода
-@admin_router.callback_query(F.data, PromocodeCreation.approve)
-async def promocodes (callback: CallbackQuery, state:FSMContext):
-    await delete_one_messages(callback.message)
-    data = await state.get_data()
-    await state.clear()
-    await create_new_promocode(promocode_data=data)
-    max_budget = data['max_budget']
-    max_budget = '{:,.0f}'.format(max_budget).replace(',', ' ')
-    await callback.message.answer(f'Промокод создан:'
-                         f'\nНазвание: {data['code_title']}'
-                         f'\nТип: {data['promo_type']}'
-                         f'\nПроцент скидки: {data['discount_percentage']}'
-                         f'\nСумма скидки: {data['discount_amount']} руб.'
-                         f'\nКол-во использований: {data['max_usage_number']}'
-                         f'\nБюджет на кампанию: {max_budget} руб.'
-                         f'\nСрок действия до: {data['expires_at']}', reply_markup=admin_kb(callback.message.from_user.id))
 
 # действующие промокоды
-@admin_router.callback_query(F.data == 'active_promocodes')
-async def active_promocodes (callback: CallbackQuery):
-    await delete_one_messages(callback.message)
-    try:
-        promocodes_list_str = await get_promocodes_list_str()
-        await callback.message.answer(f'<b>Активные промокоды:</b>'
-                                      f'\n{promocodes_list_str}',
-                                      reply_markup=admin_kb(callback.message.from_user.id),
-                                      parse_mode=ParseMode.HTML)
-    except Exception as e:
-        # Запись ошибки в лог
-        logging.exception("An error occurred: %s", exc_info=e)
 
 
 # удаление промокода
-@admin_router.callback_query(F.data == 'delete_promocode')
-async def promocodes (callback: CallbackQuery, state:FSMContext):
-    await delete_one_messages(callback.message)
-    await state.set_state(PromocodeDeletion.promocode)
-    promocodes_list_buttons = await create_active_promocodes_keyboard()
-    await callback.message.answer(f'Выберите промокод для удаления',
-                                  reply_markup=promocodes_list_buttons.as_markup())
 
 # удаление промокода
-@admin_router.callback_query(F.data, PromocodeDeletion.promocode)
-async def promocodes (callback: CallbackQuery, state:FSMContext):
-    await delete_one_messages(callback.message)
-    await state.update_data(promocode_id = int(callback.data))
-    promocode_data_str = await get_promocode_data_str(promocode_id=int(callback.data))
-    await state.update_data(promocode = promocode_data_str)
-    await state.set_state(PromocodeDeletion.approve)
-    await callback.message.answer(f'Подтвердите удаление промокода:'
-                                  f'\n{promocode_data_str}', reply_markup=admin_approve)
 
 # удаление промокода
-@admin_router.callback_query(F.data == 'approve', PromocodeDeletion.approve)
-async def promocodes (callback: CallbackQuery, state:FSMContext):
-    await delete_one_messages(callback.message)
-    data = await state.get_data()
-    await delete_promocode(promocode_id=data['promocode_id'])
-    await state.clear()
-    await callback.message.answer(f'Промокод удален:'
-                                  f'\n{data['promocode']}', reply_markup=admin_kb(callback.message.from_user.id))
 
 # Реферальная программа
-@admin_router.message(F.text == 'Реферальная программа')
-async def referral_programm (message: Message):
-    await delete_one_messages(message)
-    if is_bot_admin(message.from_user.id):
-        await message.answer('Выберите пункт меню', reply_markup=referral_kb)
-    else:
-        await message.answer('У вас нет никаких прав!!!')
 
 # Создаем канал
-@admin_router.callback_query(F.data == 'create_referral_channel')
-async def referral_channel (callback: CallbackQuery, state: FSMContext):
-    await delete_one_messages(callback.message)
-    await state.set_state(ReferralChannelCreation.channel_name)
-    await callback.message.answer(f'Введите название канала', reply_markup=cancel)
 
 # Создаем канал
-@admin_router.message(F.text, ReferralChannelCreation.channel_name)
-async def referral_channel (message: Message, state: FSMContext):
-    await delete_one_messages(message)
-    channel_id = await check_referral_channel_exist(channel_name=message.text)
-    if not channel_id:
-        await state.update_data(channel_name = message.text)
-        await state.set_state(ReferralChannelCreation.channel_contacts_data)
-        await message.answer(f'Введите контактные данные канала', reply_markup=cancel)
-    else:
-        await state.clear()
-        await message.answer(f'Такой канал уже существует', reply_markup=admin_kb(message.from_user.id))
 
 # Создаем канал
-@admin_router.message(F.text, ReferralChannelCreation.channel_contacts_data)
-async def referral_channel (message: Message, state: FSMContext):
-    await delete_one_messages(message)
-    await state.update_data(channel_contacts_data = message.text)
-    await state.set_state(ReferralChannelCreation.channel_reward_conditions)
-    await message.answer(f'Введите условия вознаграждения канала', reply_markup=cancel)
 
 # Создаем канал
-@admin_router.message(F.text, ReferralChannelCreation.channel_reward_conditions)
-async def referral_channel (message: Message, state: FSMContext):
-    await delete_one_messages(message)
-    await state.update_data(channel_reward_conditions = message.text)
-    data = await state.get_data()
-    await state.set_state(ReferralChannelCreation.approve)
-    await message.answer(f'Подтвердите создание нового реферального канала:'
-                         f'\nChannel_name: {data['channel_name']}'
-                         f'\nContacts_data: {data['channel_contacts_data']}'
-                         f'\nRewards_conditions: {data['channel_reward_conditions']}', reply_markup=admin_approve)
 
 # Создаем канал
-@admin_router.callback_query(F.data =='approve', ReferralChannelCreation.approve)
-async def referral_channel (callback: CallbackQuery, state: FSMContext):
-    await delete_one_messages(callback.message)
-    data = await state.get_data()
-    channel_referral_link = await create_referral_channel(channel_name=data['channel_name'],
-                                                          channel_contacts_data=data['channel_contacts_data'],
-                                                          channel_reward_conditions=data['channel_reward_conditions'])
-    if channel_referral_link:
-        await callback.message.answer(f'Реферальный канал создан:'
-                             f'\nChannel_name: {data['channel_name']}'
-                             f'\nContacts_data: {data['channel_contacts_data']}'
-                             f'\nRewards_conditions: {data['channel_reward_conditions']}')
-        await callback.message.answer(f'Реферальная ссылка: {channel_referral_link}'
-                              , reply_markup=admin_kb(callback.message.from_user.id))
-        await state.clear()
-    else:
-        await callback.answer(f'Ошибка при создании канала.'
-                              , reply_markup=admin_kb(callback.message.from_user.id))
 
 # удаление таблиц по селлеру
 @admin_router.callback_query(F.data == 'delete_seller_id_data')
@@ -773,15 +517,6 @@ async def system_status (message: Message, state:FSMContext):
 
 
 # функция для тестов
-@admin_router.callback_query(F.data == 'send_support_reply')
-async def test_function (callback: CallbackQuery):
-    async with (async_session() as session):
-        await delete_one_messages(callback.message)
-        await bot.send_message(chat_id=7620997811, text='Добрый день!'
-                                                                '\nМы получили Ваш вопрос в службу поддержки Findirexpress.'
-                                                                '\nНапишите мне напрямую @lenarvaleev, обсудим.')
-
-        await callback.message.answer('Выполнено!')
 
 # функция для тестов
 @admin_router.callback_query(F.data == 'add_doctype_name')

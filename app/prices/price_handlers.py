@@ -6,11 +6,10 @@ from aiogram.fsm.context import FSMContext
 import pandas as pd
 import logging
 
-from app.checks import check_user_status, check_user_companies, check_active_subscription, \
-    check_user_access_to_price_control_for_user_tg_id
+from app.checks import check_user_status, check_user_companies, check_user_access_to_price_control_for_user_tg_id
 from app.database.support_functions import delete_one_messages, get_price_control_by_seller_id, \
     get_company_name_by_seller_id
-from app.main_bot.handlers import register_company_text, register_user_text, no_active_subscription_text
+from app.main_bot.handlers import register_company_text, register_user_text
 from app.main_bot.keyboards import create_companies_keyboard, create_price_control_keyboard, approve_keyboard, \
     price_template_cancel_send, price_template_approve
 from app.main_bot.states import Price_control
@@ -49,34 +48,29 @@ async def price_control_company(callback:CallbackQuery, state:FSMContext):
         if await check_user_access_to_price_control_for_user_tg_id(seller_id=int(callback.data),
                                                                    user_tg_id=int(callback.from_user.id)):
             await state.update_data(seller_id = callback.data)
-            if await check_active_subscription(seller_id=int(callback.data)):
-                price_control_for_seller = await get_price_control_by_seller_id(seller_id=int(callback.data))
-                price_control_buttons = await create_price_control_keyboard(seller_id=int(callback.data))
-                message_text = ''
-                if price_control_for_seller:
-                    message_text = (f'У Вас включена функция контроля цен на товары.'
-                                    f'\nМы проверяем цены на товары каждый час. '
-                                    f'Если цена на ВБ отличается от установленной Вами, то мы установим Вашу цену на товары.')
-                    price_api_exist = await check_price_api_exist(seller_id=int(callback.data))
-                    if not price_api_exist:
-                        message_text += (f'\n\nДля работы функции необходимо загрузить отдельный '
-                                         f'api-ключ для раздела "Цены и скидки" в режиме редактирования.')
-                    await state.set_state(Price_control.price_control_menu)
+            price_control_for_seller = await get_price_control_by_seller_id(seller_id=int(callback.data))
+            price_control_buttons = await create_price_control_keyboard(seller_id=int(callback.data))
+            message_text = ''
+            if price_control_for_seller:
+                message_text = (f'У Вас включена функция контроля цен на товары.'
+                                f'\nМы проверяем цены на товары каждый час. '
+                                f'Если цена на ВБ отличается от установленной Вами, то мы установим Вашу цену на товары.')
+                price_api_exist = await check_price_api_exist(seller_id=int(callback.data))
+                if not price_api_exist:
+                    message_text += (f'\n\nДля работы функции необходимо загрузить отдельный '
+                                     f'api-ключ для раздела "Цены и скидки" в режиме редактирования.')
+                await state.set_state(Price_control.price_control_menu)
 
-                else:
-                    message_text = (f'У Вас не включена функция контроля цен на товары'
-                                    f'\nНажмите кнопку "Включить контроль цен" для включения функции.'
-                                    f'\nПосле включения функции Вам понадобится загрузить отдельный '
-                                    f'api-ключ для раздела "Цены и скидки" в режиме редактирования. '
-                                    f'Мы пришлем Вам инструкцию как это сделать.'
-                                    f'\n\nМы проверяем цены на товары каждый час.'
-                                    f'\nЕсли цена на ВБ отличается от установленной Вами, то мы установим Вашу цену на товары.')
-                    await state.set_state(Price_control.enable)
-                await callback.message.answer(text=message_text,reply_markup=price_control_buttons.as_markup(), parse_mode=ParseMode.HTML)
             else:
-                await state.clear()
-                await callback.message.answer(no_active_subscription_text,
-                                              reply_markup=kb.main_kb(callback.message.from_user.id))
+                message_text = (f'У Вас не включена функция контроля цен на товары'
+                                f'\nНажмите кнопку "Включить контроль цен" для включения функции.'
+                                f'\nПосле включения функции Вам понадобится загрузить отдельный '
+                                f'api-ключ для раздела "Цены и скидки" в режиме редактирования. '
+                                f'Мы пришлем Вам инструкцию как это сделать.'
+                                f'\n\nМы проверяем цены на товары каждый час.'
+                                f'\nЕсли цена на ВБ отличается от установленной Вами, то мы установим Вашу цену на товары.')
+                await state.set_state(Price_control.enable)
+            await callback.message.answer(text=message_text,reply_markup=price_control_buttons.as_markup(), parse_mode=ParseMode.HTML)
         else:
             seller_title = await get_company_name_by_seller_id(seller_id=int(callback.data))
             await state.clear()

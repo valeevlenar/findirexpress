@@ -1,6 +1,6 @@
 import logging
 from app.admin.admin_message import send_message_to_admin
-from app.database.models import ApiKeys, Subscriptions, Promocodes, Managers
+from app.database.models import ApiKeys, Promocodes, Managers
 from app.database.classes.stocks import Stock
 from app.database.models import User, Seller
 from sqlalchemy import select
@@ -46,15 +46,6 @@ async def check_user_companies(session, tg_id):
         return True
 
 # Проверяем есть ли у компании действующая подписка:
-@with_session
-async def check_active_subscription(session, seller_id):
-    subscription = await session.scalar(select(Subscriptions.id).
-                                        where(Subscriptions.seller_id == seller_id,
-                                                             Subscriptions.status =='active'))
-    if not subscription:
-        return False
-    else:
-        return True
 
 # Проверяем статусы пользователя при нажатии кнопок:
 @with_session

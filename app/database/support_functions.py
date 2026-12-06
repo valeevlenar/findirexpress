@@ -1,13 +1,11 @@
 from datetime import datetime
-from dateutil.relativedelta import relativedelta
 from app.admin.admin_message import send_message_to_admin
-from app.database.models import Seller, User, Invoices, Subscriptions, ApiKeys, Goods_cost
+from app.database.models import Seller, User, ApiKeys, Goods_cost
 from app.database.classes.sales import Sales
 from sqlalchemy import select
 import sqlalchemy.orm
 from app.main_bot.main_bot import bot
-from app.subscriptions.subscription_types import SubscriptionTypes, get_subscription_name_by_subscription_type
-from app.wrappers import log_and_notify_admin, with_session
+from app.wrappers import with_session
 
 # Получить юзера по tg_id:
 @with_session
@@ -238,62 +236,16 @@ async def block_seller (session, seller_id):
 
 
 # Получить номер счета из базы:
-@with_session
-async def get_invoice_number_by_invoice_id(session, invoice_id):
-    invoice_number = await session.scalar(select(Invoices.invoice_number).
-                                        where(Invoices.id == invoice_id))
-    return invoice_number
 
 # Получить данные по подписке:
-@with_session
-async def get_subscription_duration_by_invoice_id(session, invoice_id):
-    subscription_id = await session.scalar(select(Invoices.subscription_id).
-                                        where(Invoices.id == invoice_id))
-    duration = await session.scalar((select(Subscriptions.duration).
-                                        where(Subscriptions.id == subscription_id)))
-    return duration
 
 # Получить сумму счета:
-@with_session
-async def get_invoice_amount_by_invoice_id(session, invoice_id):
-    amount = await session.scalar(select(Invoices.amount).
-                                        where(Invoices.id == invoice_id))
-    return amount
 
 # Считаем конец подписки
-@log_and_notify_admin
-async def get_end_of_subscription(subscription_type, date_start):
-    duration = 0
-    for item in SubscriptionTypes.items:
-        if item.subscription_type==subscription_type:
-            duration = item.duration
-    date_end = date_start + relativedelta(months=+duration)
-    return date_end
 
 # получаем тип подписки из базы
-@with_session
-async def get_subscription_type_by_subscription_id(session, subscription_id):
-    subscription_type = await session.scalar(select(Subscriptions.subscription_type).where(Subscriptions.id == subscription_id))
-    return subscription_type
 
 # получаем срок и тип действующей подписки
-@with_session
-async def get_active_subscription_type_and_end_date_by_seller_id(session, seller_id):
-    subscription_type = await session.scalar(select(Subscriptions.subscription_type).
-                                              where(Subscriptions.seller_id == seller_id,
-                                                    Subscriptions.status=='active').
-                                             order_by(Subscriptions.created_at.desc()))
-    date_end = await session.scalar(select(Subscriptions.end_date).
-                                    where(Subscriptions.seller_id == seller_id,
-                                          Subscriptions.status=='active').
-                                    order_by(Subscriptions.created_at.desc()))
-    if not subscription_type:
-        subscription_name = None
-        date_end_str = None
-    else:
-        subscription_name = await get_subscription_name_by_subscription_type(subscription_type=subscription_type)
-        date_end_str = datetime.strftime(date_end, '%Y-%m-%d')
-    return subscription_name, date_end_str
 
 # Проверяем, включен ли контроль цен
 @with_session

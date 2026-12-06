@@ -6,7 +6,6 @@ from app.database.support_functions import get_companies_list, get_price_control
 from app.managers.managers_functions import create_companies_list_for_manager_user_tg_id
 from app.marking.handlers import MENU_LABEL
 from app.prices.price_api_functions import check_price_api_exist
-from app.subscriptions.subscription_types import SubscriptionTypes
 from app.wrappers import with_session
 
 builder = InlineKeyboardBuilder()
@@ -14,19 +13,12 @@ builder = InlineKeyboardBuilder()
 
 def main_kb(tg_id: int):
     kb_list = [
-        [KeyboardButton(text='💼 О сервисе')],
         [KeyboardButton(text='👨🏼‍💼 Профиль')],
-        [KeyboardButton(text='🧮 Посмотреть примеры отчетов')],
-        [KeyboardButton(text='💵 Тарифы')],
-        [KeyboardButton(text='💰 Подписка на сервис')],
         [KeyboardButton(text='📦 Себестоимость товаров')],
         [KeyboardButton(text='🗄 Отчеты')],
         [KeyboardButton(text='👨‍💼 Менеджеры')],
         [KeyboardButton(text='🏦 Контроль цен')],
-        [KeyboardButton(text='🌟 Реферальная программа')],
         [KeyboardButton(text='🔑 API')],
-        [KeyboardButton(text='🔗 FAQ и другая информация')],
-        [KeyboardButton(text='💬 Написать в поддержку')],
         [KeyboardButton(text=MENU_LABEL)]]
     if is_bot_admin(tg_id):
         kb_list.append([KeyboardButton(text="⚙️ Admin menu")])
@@ -91,18 +83,6 @@ new_api = InlineKeyboardMarkup(inline_keyboard=[
     [InlineKeyboardButton(text='↩️ Назад в Главное меню',callback_data='back_to_main_menu')]],
     resize_keyboard=True)
 
-balance_menu = InlineKeyboardMarkup(inline_keyboard=[
-    [InlineKeyboardButton(text='Мои текущие подписки', callback_data='balance_and_subscriptions')],
-    [InlineKeyboardButton(text='Оформить/продлить подписку', callback_data='get_new_subscription')],
-    [InlineKeyboardButton(text='↩️ Назад в Главное меню',callback_data='back_to_main_menu')]],
-    resize_keyboard=True)
-
-
-
-faq_menu = InlineKeyboardMarkup(inline_keyboard=[
-    [InlineKeyboardButton(text='Перейти на сайт', url='https://xn--d1achbkprgcida1a5k.xn--p1ai/instruktsiya/')],
-    [InlineKeyboardButton(text='↩️ Назад в Главное меню',callback_data='back_to_main_menu')]],
-    resize_keyboard=True, input_field_placeholder='Выберите пункт меню')
 
 @with_session
 async def create_companies_keyboard(session, tg_id):
@@ -120,32 +100,6 @@ async def create_companies_keyboard(session, tg_id):
     companies_list_buttons.adjust(1,1)
     return companies_list_buttons
 
-async def create_subscription_keyboard():
-    subscription_list_buttons = InlineKeyboardBuilder()
-    subscriptions = SubscriptionTypes.items
-    for item in subscriptions:
-        if item.subscription_type != 'trial' and item.subscription_type!='promo':
-            subscription_list_buttons.button(text=f'{item.subscription_name}: {item.price} руб.',
-                                             callback_data=item.subscription_type, resize_keyboard=True)
-    subscription_list_buttons.button(text='↩️ Отменить', callback_data='cancel',resize_keyboard=True)
-    subscription_list_buttons.adjust(1,1)
-    return subscription_list_buttons
-
-is_promocode = InlineKeyboardMarkup(inline_keyboard=[
-    [InlineKeyboardButton(text='Да, есть промокод',callback_data='promocode_true')],
-    [InlineKeyboardButton(text='Продолжить без промокода',callback_data='promocode_false')],
-    [InlineKeyboardButton(text='↩️ Отменить',callback_data='cancel')]],
-        resize_keyboard=True)
-
-continue_without_promocode = InlineKeyboardMarkup(inline_keyboard=[
-    [InlineKeyboardButton(text='Продолжить без промокода',callback_data='promocode_false')],
-    [InlineKeyboardButton(text='↩️ Отменить',callback_data='cancel')]],
-        resize_keyboard=True)
-
-approve_subscription = InlineKeyboardMarkup(inline_keyboard=[
-    [InlineKeyboardButton(text='✅ Подтвердить',callback_data='approve_subscription')],
-    [InlineKeyboardButton(text='↩️ Отменить',callback_data='back_to_main_menu')]],
-        resize_keyboard=True)
 
 approve_keyboard = InlineKeyboardMarkup(inline_keyboard=[
     [InlineKeyboardButton(text='✅ Подтвердить',callback_data='approve')],
@@ -189,9 +143,4 @@ price_template_cancel_send = InlineKeyboardMarkup(inline_keyboard=[
 price_template_approve = InlineKeyboardMarkup(inline_keyboard=[
     [InlineKeyboardButton(text='✅ Подтвердить',callback_data='approve_price_template')],
     [InlineKeyboardButton(text='↩️ Отменить',callback_data='cancel_price_template')]],
-                            resize_keyboard=True)
-
-referral_program = InlineKeyboardMarkup(inline_keyboard=[
-    [InlineKeyboardButton(text='🔗 Получить реферальную ссылку',callback_data='get_referral_link')],
-    [InlineKeyboardButton(text='↩️ Назад в главное меню',callback_data='back_to_main_menu')]],
                             resize_keyboard=True)

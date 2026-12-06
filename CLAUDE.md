@@ -6,33 +6,17 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 A Russian-language async Telegram bot suite ("FindirExpress" / "Findir") that does financial reporting for
 Wildberries (WB) marketplace sellers: pulls sales/orders/storage/marketing/acceptance data from WB's seller
-APIs, computes P&L, sends weekly/monthly reports, manages subscriptions/invoicing/closing documents through
-the Tochka Bank API, and provides admin/support tooling — all over Telegram via `aiogram` 3.x.
-
-There are three separate Telegram bots run from the same process:
-- **main bot** (`app/main_bot`) — end users (sellers) register companies, view reports, manage price control,
-  subscriptions, referrals.
-- **admin bot** (`app/admin`) — internal operations/admin tooling.
-- **support bot** (`app/support`) — support ticket handling.
+APIs, computes P&L and sends weekly/monthly reports. The main and admin Telegram bots share one process.
 
 ## Running
 
-- Entry point: `python main.py` (starts all three bots' polling loops concurrently via `asyncio.gather`, plus
+- Entry point: `python main.py` (starts both bots' polling loops concurrently via `asyncio.gather`, plus
   the APScheduler instance from `app/scheduler.py`).
 - Deployed as a systemd service on Linux (see `findirexpress.service`); on the dev machine (Windows) it's run
   directly from the `.venv`.
 - Config/secrets are loaded from `.env` (via `python-dotenv`, copy `.env.example` to `.env` and fill in real
-  values) — `TOKEN`, `ADMINBOTTOKEN`, `SUPPORTBOTTOKEN`, `wb_api_token`, `DBURL` (async Postgres URL for
-  SQLAlchemy), `yandex_password`, `ADMIN_ID`, optional `PROXY_URL`, plus the Tochka Bank credentials below.
-  `config.py` at the repo root only holds non-secret constants (WB API endpoints, Tochka Bank endpoints, file
-  paths) and reads all secrets via `os.getenv(...)` — never hardcode a credential back into `config.py`.
-- **Tochka Bank integration (invoices/closing documents) is optional and off by default.** It's driven by
-  `JWTTOKEN`, `BANK_ACCOUNT_ID`, `BANK_CUSTOMER_CODE`, `COMPANY_INN`, `BANK_CLIENT_ID` in `.env`. If
-  `JWTTOKEN` is empty, every function in `app/payments/bank.py` short-circuits via `_bank_integration_disabled()`
-  and logs instead of calling the bank API — this is intentional (the project isn't currently monetized), not
-  a bug. The related scheduler jobs (`check_invoices_status`, `subscriptions_revenue_recognition`) are
-  commented out in `app/scheduler.py` for the same reason; re-enable both the env vars and those jobs together
-  if billing comes back.
+  values) — `TOKEN`, `ADMINBOTTOKEN`, `wb_api_token`, `DBURL` (async Postgres URL for
+  SQLAlchemy), `yandex_password`, `ADMIN_ID`, optional `PROXY_URL`, and `ALLOWED_TELEGRAM_USER_IDS`.
 - Dependencies are pinned in `requirements.txt` (`pip install -r requirements.txt`).
 - No test framework is configured and no linter/formatter config is present in the repo.
 
@@ -49,8 +33,7 @@ Most business logic follows a **thin handler → domain function → DB helper**
 
 ### Feature packages under `app/`
 - `main_bot/` — main bot: routers, keyboards, FSM `states.py` (aiogram `StatesGroup`), cost-of-sales flow.
-- `admin/` — admin bot + admin-only reports/functions (system status, promo checks, restoring goods cost).
-- `support/` — support bot + ticket handlers.
+- `admin/` — admin bot + admin-only reports/functions (system status, restoring goods cost).
 - `managers/` — "manager" sub-accounts: sellers can grant scoped access (api/cost/price_control) to other
   Telegram users via invite tokens (`Managers`, `Managers_tokens` models).
 - `prices/` — WB price-control feature: reading/uploading price & discount changes to WB, an hourly
@@ -65,11 +48,6 @@ Most business logic follows a **thin handler → domain function → DB helper**
   `sales_report_compilation.py` expects. A seller's WB API key must include the "Финансы" category, otherwise
   WB returns 403 and the seller gets no reports. WB periodically retires endpoints outright (404 "This method
   is deprecated", as with v1 stocks and v5 sales) — check `finbot_log.log` for those first when reports stop.
-- `payments/` & `transactions/` — Tochka Bank integration: creating/checking invoices (`payments/invoices.py`),
-  closing documents (`transactions/closing_documents.py`), revenue recognition
-  (`transactions/transactions.py`).
-- `subscriptions/`, `promocodes/`, `referrals/` — subscription lifecycle (trial/paid, status/date checks),
-  promocode validation/usage, referral channel tracking.
 - `database/` — SQLAlchemy models (`models.py`, async engine/session factory), request helpers, `classes/`
   (plain data classes like `Sales`, `Stock`, `Goods_cost_template` used to shape API/report data), and
   allocation logic (`check_allocation_functions.py`, `sales_report_compilation.py`) that reconciles

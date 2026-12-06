@@ -9,25 +9,6 @@ FROM_MAIL = "findirexpress@yandex.ru"
 SERVER_ADR = "smtp.yandex.ru"
 SERVER_PORT = 587
 
-# Реквизиты и токен банка Точка. Пусты, если не заданы в .env -
-# интеграция со счетами/закрывающими документами в этом случае отключена (см. app/payments/bank.py).
-account_id = os.getenv('BANK_ACCOUNT_ID')
-customer_code = os.getenv('BANK_CUSTOMER_CODE')
-company_inn = os.getenv('COMPANY_INN')
-client_id = os.getenv('BANK_CLIENT_ID')
-bank_token = os.getenv('JWTTOKEN')
-create_invoice_url = 'https://enter.tochka.com/uapi/invoice/v1.0/bills'
-get_invoice_from_bank_url = 'https://enter.tochka.com/uapi/invoice/v1.0/bills/'
-check_invoice_status_url = 'https://enter.tochka.com/uapi/invoice/v1.0/bills/'
-create_closing_doc_url = 'https://enter.tochka.com/uapi/invoice/v1.0/closing-documents'
-# create_closing_doc_url = 'https://enter.tochka.com/sandbox/v2/invoice/v1.0/closing-documents'
-get_closing_document_from_bank_url = 'https://enter.tochka.com/uapi/invoice/v1.0/closing-documents/'
-# get_closing_document_from_bank_url = 'https://enter.tochka.com/sandbox/v2/invoice/v1.0/closing-documents/'
-
-# folders:
-invoice_folder = r"app/invoices_archive/"
-closing_documents_folder = r"app/closing_documents/"
-
 #wb urls:
 # GET /api/v1/supplier/stocks отключен WB навсегда с 14.07.2026 (см. app/get_data/get_stocks.py).
 # Заменен на отчет "Остатки на складах" (создание задачи -> статус -> скачивание).

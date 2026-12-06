@@ -57,23 +57,6 @@ class New_api_key(StatesGroup):
     new_api_await = State()
 
 
-class Support_ticket (StatesGroup):
-    company_name = State()
-    tg_id = State()
-    tg_username = State()
-    description = State()
-
-
-class New_subscription (StatesGroup):
-    company_name = State()
-    seller_id = State()
-    subscription_type = State()
-    subscription_name = State()
-    is_promocode = State()
-    promocode = State ()
-    promocode_id = State ()
-    approve = State()
-
 class Price_control (StatesGroup):
     company_name = State()
     seller_id = State()

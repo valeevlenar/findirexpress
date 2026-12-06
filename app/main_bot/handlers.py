@@ -1,46 +1,25 @@
 import logging
 import asyncio
-import io
-from datetime import timedelta, datetime
 from aiogram import F, Router
 from aiogram.enums import ParseMode
 from aiogram.types import Message, CallbackQuery, FSInputFile
 from aiogram.filters import Command, CommandObject
 from aiogram.fsm.context import FSMContext
-import pandas as pd
 import app.main_bot.keyboards as kb
 import app.database.requests as rq
 import config
 from app.bot_access import is_bot_admin
 from app.admin.admin_message import send_message_to_admin
-from app.admin.promo_admin_functions import check_promocode_dates_and_usage, check_promocode_budget
 from app.app_logic import run_with_semaphore
-from app.reports.reporting_functions import recalculate_results_for_last_week
-from app.checks import check_user, check_company, check_api, check_user_companies, check_user_status, \
-    check_active_subscription, check_active_promocode, check_user_access_to_api_for_user_tg_id, \
-    check_user_access_to_cost_for_user_tg_id
+from app.checks import check_user, check_company, check_api, check_user_companies, check_user_status, check_user_access_to_api_for_user_tg_id
 from app.database.api_functions import new_api_key_upload
-from app.database.requests import check_cost, get_cost_template, set_new_cost_of_items, \
-    set_company
-from app.database.support_functions import delete_company_from_database, \
-    check_first_cost_set_status, \
-    update_first_cost_template_status_true, delete_one_messages, delete_two_messages, \
-    get_company_name_by_seller_id
-from app.main_bot.keyboards import create_companies_keyboard, cancel_operation, \
-    create_subscription_keyboard, faq_menu
-from app.main_bot.main_handler_functions import create_my_companies_str, create_my_subscriptions_str
-from app.main_bot.states import Register_user, Register_company, Send_cost_template_to_user, \
-    Get_cost_template_from_user, Delete_company, New_api_key, Support_ticket, New_subscription, \
-    Register_manager_user
+from app.database.requests import set_company
+from app.database.support_functions import delete_company_from_database, delete_one_messages, delete_two_messages, get_company_name_by_seller_id
+from app.main_bot.keyboards import create_companies_keyboard
+from app.main_bot.main_handler_functions import create_my_companies_str
+from app.main_bot.states import Register_user, Register_company, Delete_company, New_api_key, Register_manager_user
 from app.managers.managers_functions import process_managers_invite_token, \
     check_manager_access_exist_for_manager_user_tg_id, check_manager_companies
-from app.promocodes.promocodes_functions import get_discount_amount_for_promocode
-from app.referrals.referrals import create_referral_channel_for_user, track_referral_entrance
-from app.subscriptions.subscription_types import get_subscription_name_by_subscription_type, \
-    get_subscription_price_by_subscription_type
-from app.subscriptions.subscriptions_functions import new_subscription_with_invoice, new_trial_subscription
-from app.support.support_bot_functions import new_support_ticket_registration
-from app.wrappers import log_and_notify_admin, with_session
 
 router = Router()
 
@@ -50,8 +29,6 @@ register_user_text=(f'Вы еще не зарегистрированы. '
                     f'Для этого в разделе "Профиль" выберите пункт "Добавить компанию".')
 register_company_text=(f'Вы еще не добавили ни одну компанию. '
                                f'\nДля работы с сервисом зайдите в раздел "Профиль" и выберите пункт "Добавить компанию".')
-no_active_subscription_text=(f'У компании отсутвует действующая подписка.'
-                             f'\n\nДля работы с сервисом зайдите в раздел "Подписка на сервис" и оформите новую подписку.')
 
 @router.message(Command('start'))
 async def start (message: Message, command: CommandObject, state:FSMContext):
@@ -89,16 +66,12 @@ async def start (message: Message, command: CommandObject, state:FSMContext):
                 await message.answer(
                     f'Привет! Ссылка недействительна или истек срок ее действия.',
                     reply_markup=kb.main_kb(message.from_user.id))
-        elif token:
-            await track_referral_entrance(referral_code=token,user_tg_id=message.from_user.id)
-            await message.answer('Привет! Добро пожаловать в наш сервис! '
-                                 'Выберите пункт меню...', reply_markup=kb.main_kb(message.from_user.id))
         else:
             await message.answer('Привет! Добро пожаловать в наш сервис! '
                                  'Выберите пункт меню...', reply_markup=kb.main_kb(message.from_user.id))
     except Exception as e:
         # Запись ошибки в лог
-        await send_message_to_admin(f'Невозможно отследить реферальный код'
+        await send_message_to_admin(f'Ошибка при открытии главного меню'
                                     f'\nОшибка: {e}')
         logging.exception("An error occurred: %s", exc_info=e)
 
@@ -170,72 +143,9 @@ async def admin_menu (message: Message, state:FSMContext):
         await message.answer("Выберите пункт меню:", reply_markup=kb.admin_menu)
 
 
-@router.message(F.text == '🧮 Посмотреть примеры отчетов')
-async def examples (message: Message, state:FSMContext):
-    await delete_one_messages(message)
-    await state.clear()
-    path1 = config.templates_path + 'ООО_Пример_еженедельный_отчет.xlsx'
-    file_to_send = FSInputFile(filename='ООО_Пример_еженедельный_отчет.xlsx', path=path1)
-    await message.answer_document(document=file_to_send)
-    path2 = config.templates_path + 'ООО_Пример_месячный отчет.xlsx'
-    file_to_send = FSInputFile(filename='ООО_Пример_месячный отчет.xlsx',path=path2)
-    await message.answer_document(document=file_to_send)
-    await message.answer(text=f'Ознакомьтесь с примерами отчетов в прилагаемых файлах.'
-                              f'\n\n🔝 Такие отчеты вы будете получать за каждую неделю и за каждый месяц.'
-                              f'\n🔼 Зарегистрируйтесь и получите бесплатную подписку на 7 дней и первый комплект отчетов бесплатно!',
-                         reply_markup=kb.main_kb(message.from_user.id))
 
-@router.message(F.text == '💵 Тарифы')
-async def examples (message: Message, state: FSMContext):
-    await delete_one_messages(message)
-    await state.clear()
-    path = config.templates_path + 'tariffs.jpg'
-    photo = FSInputFile(filename='photo', path=path)
-    await message.answer_photo(photo)
-    await message.answer(text=f'У нас единый тариф, который включает в себя абсолютно все функции. '
-                              f'\nНе зависит от количества СКЮ и количества операций за месяц. '
-                              f'\nРазличия только в сроках подписки. '
-                              f'На более длинные подписки цена меньше.'
-                              f''
-                              f'\n\nСервис также автоматически следит за сроками подписки '
-                              f'и заблаговременно уведомит вас, когда нужно будет продлить подписку.'
-                              ,
-                         reply_markup=kb.main_kb(message.from_user.id))
 
-@router.message(F.text == '🌟 Реферальная программа')
-async def referral_program (message: Message, state: FSMContext):
-    await delete_one_messages(message)
-    await state.clear()
-    if await check_user_status(tg_id=message.from_user.id):
-        await message.answer(text=f'Для участия в реферальной программе создайте собственную реферальную ссылку.'
-                                  f'\n\nОтправляйте эту ссылку друзьям, знакомым и коллегам!'
-                                  f'\nЗа каждого нового клиента и Вы, и тот, кого Вы приведете получите бонус:'
-                                  f'\n1 месяц бесплатной подписки! (для 1 компании)'
-                                  ,
-                             reply_markup=kb.referral_program)
-    else:
-        await message.answer(register_user_text, reply_markup=kb.main_kb(message.from_user.id))
 
-@router.callback_query(F.data == 'get_referral_link')
-async def referral_program (callback: CallbackQuery):
-    await delete_one_messages(callback.message)
-    try:
-        user_tg_id = callback.from_user.id
-        username = callback.from_user.username
-        referral_link = await create_referral_channel_for_user(user_tg_id=user_tg_id,
-                                                               username=username)
-        await callback.message.answer(text=f'Ваша реферальная ссылка: '
-                                           f'\n{referral_link}')
-        await callback.message.answer(text=f'Отправляйте эту ссылку друзьям, знакомым и коллегам!'
-                              f'\n\nЗа каждого нового клиента и Вы, и тот, кого Вы приведете получите бонус:'
-                                           f'\n1 месяц бесплатной подписки! (для 1 компании)'
-                              ,
-                         reply_markup=kb.main_kb(callback.message.from_user.id))
-    except Exception as e:
-        # Запись ошибки в лог
-        await send_message_to_admin(f'Ошибка при создании реферальной ссылки для юзера.'
-                                    f'\nОшибка: {e}')
-        logging.exception("An error occurred: %s", exc_info=e)
 
 @router.message(F.text == '👨🏼‍💼 Профиль')
 async def main_menu (message: Message, state: FSMContext):
@@ -517,11 +427,7 @@ async def approve_registration (callback: CallbackQuery, state:FSMContext):
     seller_id = await set_company(data=data,
                                   tg_id=callback.from_user.id)
     await state.clear()
-    await new_trial_subscription(seller_id=seller_id)
-    date_end = (datetime.now()+timedelta(days=7)).strftime('%Y-%m-%d')
     await callback.message.answer(f'<b>Поздравляем! Компания добавлена!</b>'
-                                  f'\n\nБесплатная пробная подписка на сервис на 7 дней активирована.'
-                                  f'\nПодписка действует до {date_end}'
                                   f'\n\nОсталось загрузить себестоимость товаров и '
                                   f'Вы будете получать автоматические отчеты!'
                                   f'\nВ скором времени мы пришлем Вам шаблон '
@@ -532,232 +438,3 @@ async def approve_registration (callback: CallbackQuery, state:FSMContext):
                                   f'\nПоследующие выгрузки мы делаем ежедневно, поэтому вы будете оперативно получать все отчеты!',
                                   reply_markup=kb.main_kb(callback.from_user.id), parse_mode=ParseMode.HTML)
     await run_with_semaphore(seller_id=seller_id)
-
-@router.message(F.text == '🔗 FAQ и другая информация')
-async def start (message: Message, state: FSMContext):
-    await delete_one_messages(message)
-    await state.clear()
-    await message.answer('Полная инструкция по работе с сервисом размещена на сайте =>https://финдирэкспресс.рф/instruktsiya/', reply_markup=faq_menu)
-
-
-# Отправка запроса в службу поддержки
-@router.message(F.text == '💬 Написать в поддержку')
-async def start (message: Message, state: FSMContext):
-    await delete_one_messages(message)
-    await state.clear()
-    await state.set_state(Support_ticket.tg_id)
-    await state.update_data(tg_id=message.from_user.id)
-    await state.update_data(tg_username=message.from_user.username)
-    await state.set_state(Support_ticket.company_name)
-    await message.answer('Введите название компании, по которой хотите отправить вопрос?', reply_markup=cancel_operation)
-
-@router.message(F.text, Support_ticket.company_name)
-async def company_name (message:Message, state:FSMContext):
-    await delete_two_messages(message)
-    await state.update_data(company_name=message.text)
-    await state.set_state(Support_ticket.description)
-    await message.answer('Напишите Ваш вопрос', reply_markup=cancel_operation)
-
-@router.message(F.text, Support_ticket.description)
-async def support_ticket_description (message:Message, state:FSMContext):
-    await delete_two_messages(message)
-    await state.update_data(description=message.text)
-    data = await state.get_data()
-    ticket_number = await new_support_ticket_registration(data=data)
-    await state.clear()
-    await message.answer(f'Ваш вопрос отправлен в службу поддержки!'
-                         f'\n\nНомер вашего обращения: {ticket_number}'
-                         f'\nКомпания: {data['company_name']}'
-                         f'\nТекст вопроса: {data['description']}'
-                         f'\n\nМы вернемся к Вам с ответом в ближайшее время.',reply_markup=kb.main_kb(message.from_user.id))
-
-@router.message(F.text == '💰 Подписка на сервис')
-async def balance (message: Message, state: FSMContext):
-    await delete_one_messages(message)
-    await state.clear()
-    if await check_user_status(tg_id=message.from_user.id):
-        if await check_user_companies(tg_id=message.from_user.id) or await check_manager_companies(tg_id=message.from_user.id):
-            try:
-                await message.answer(f'\nВыберите пункт меню',
-                                     reply_markup=kb.balance_menu)
-            except Exception as e:
-                # Запись ошибки в лог
-                logging.exception("An error occurred: %s", exc_info=e)
-        else: await message.answer(register_company_text, reply_markup=kb.main_kb(message.from_user.id))
-    else:await message.answer(register_user_text, reply_markup=kb.main_kb(message.from_user.id))
-
-@router.callback_query(F.data == 'balance_and_subscriptions')
-async def balance_and_subscriptions(callback:CallbackQuery):
-    await delete_one_messages(callback.message)
-    try:
-        message_text = await create_my_subscriptions_str(user_tg_id=int(callback.from_user.id))
-        await callback.message.answer(message_text,
-                                      reply_markup=kb.main_kb(callback.from_user.id), parse_mode=ParseMode.HTML)
-    except Exception as e:
-        # Запись ошибки в лог
-        logging.exception("An error occurred: %s", exc_info=e)
-
-# Оформляем новую подписку. Отправляем список компаний для выбора
-@router.callback_query(F.data == 'get_new_subscription')
-async def new_subscription(callback:CallbackQuery, state:FSMContext):
-    await delete_one_messages(callback.message)
-    try:
-        await state.set_state(New_subscription.company_name)
-        companies_list_buttons = await create_companies_keyboard(tg_id=callback.from_user.id)
-        await callback.message.answer("Выберите компанию, по которой хотите оформить/продлить подписку:",
-                             reply_markup=companies_list_buttons.as_markup())
-    except Exception as e:
-        # Запись ошибки в лог
-        logging.exception("An error occurred: %s", exc_info=e)
-
-# Оформляем новую подписку. Выбор типа подписки
-@router.callback_query(F.data, New_subscription.company_name)
-async def new_subscription(callback:CallbackQuery, state:FSMContext):
-    await delete_one_messages(callback.message)
-    try:
-        await state.update_data(seller_id=callback.data)
-        await state.set_state(New_subscription.subscription_type)
-        subscription_keyboard = await create_subscription_keyboard()
-        await callback.message.answer("Выберите тип подписки:",
-                             reply_markup=subscription_keyboard.as_markup())
-    except Exception as e:
-        # Запись ошибки в лог
-        logging.exception("An error occurred: %s", exc_info=e)
-
-# Оформляем новую подписку. Спрашиваем, есть ли промокод
-@router.callback_query(F.data, New_subscription.subscription_type)
-async def new_subscription(callback:CallbackQuery, state:FSMContext):
-    await delete_one_messages(callback.message)
-    try:
-        await state.update_data(subscription_type=callback.data)
-        await state.set_state(New_subscription.is_promocode)
-        await callback.message.answer(f'Есть ли у Вас промокод?',
-                             reply_markup=kb.is_promocode)
-    except Exception as e:
-        # Запись ошибки в лог
-        logging.exception("An error occurred: %s", exc_info=e)
-
-# Оформляем новую подписку. Если нет промокода, просим подтвердить подписку
-@router.callback_query(F.data=='promocode_false')
-async def new_subscription(callback:CallbackQuery, state:FSMContext):
-    await delete_one_messages(callback.message)
-    try:
-        data = await state.get_data()
-        subscription_name = await get_subscription_name_by_subscription_type(subscription_type=data['subscription_type'])
-        price = await get_subscription_price_by_subscription_type(subscription_type=data['subscription_type'])
-        company_name = await get_company_name_by_seller_id(seller_id=int(data['seller_id']))
-        await state.update_data(promocode_id=None)
-        await state.set_state(New_subscription.approve)
-        await callback.message.answer(f'Подтвердите оформление подписки:'
-                                      f'\nКомпания: {company_name}'
-                                      f'\nТип подписки: {subscription_name}'
-                                      f'\nСумма: {price} руб.'
-                                      ,
-                                      reply_markup=kb.approve_subscription)
-    except Exception as e:
-        # Запись ошибки в лог
-        logging.exception("An error occurred: %s", exc_info=e)
-
-# Оформляем новую подписку. Если есть промокод, просим ввести промокод
-@router.callback_query(F.data =='promocode_true', New_subscription.is_promocode)
-async def new_subscription(callback:CallbackQuery, state:FSMContext):
-    await delete_one_messages(callback.message)
-    try:
-        await state.set_state(New_subscription.promocode)
-        await callback.message.answer(f'Отправьте промокод ответным сообщением'
-                                      ,
-                                      reply_markup=kb.continue_without_promocode)
-    except Exception as e:
-        # Запись ошибки в лог
-        logging.exception("An error occurred: %s", exc_info=e)
-
-# Оформляем новую подписку. Получаем промокод, проверяем, если ок, то просим подтвердить подписку,
-# если не ок, то пишем селлеру, что такого промокода нет, и предлагаем ввести новый, либо продолжить без промокода
-@router.message(F.text, New_subscription.promocode)
-async def new_subscription(message:Message, state:FSMContext):
-    await delete_two_messages(message)
-    try:
-        promocode_to_check = message.text.lower()
-        promocode_id = await check_active_promocode(promocode_title=promocode_to_check)
-        promocode_check = True
-        if promocode_id:
-            if await check_promocode_dates_and_usage(promocode_id=promocode_id):
-                await state.update_data(promocode_id = promocode_id)
-                data = await state.get_data()
-                subscription_name = await get_subscription_name_by_subscription_type(subscription_type=data['subscription_type'])
-                price = await get_subscription_price_by_subscription_type(subscription_type=data['subscription_type'])
-                discount_amount, subscription_net_price = await get_discount_amount_for_promocode(subscription_type = data['subscription_type'],
-                                                                                                  promocode_id = promocode_id)
-                company_name = await get_company_name_by_seller_id(seller_id=int(data['seller_id']))
-                if await check_promocode_budget(promocode_id=promocode_id,
-                                                discount_amount=discount_amount):
-                    await state.set_state(New_subscription.approve)
-                    await message.answer(f'Подтвердите оформление подписки:'
-                                         f'\nКомпания: {company_name}'
-                                         f'\nТип подписки: {subscription_name}'
-                                         f'\nСумма: {price} руб.'
-                                         f'\nСкидка по промокоду: {discount_amount} руб.'
-                                         f'\nСумма с учетом скидки: {subscription_net_price} руб.'
-                                         ,reply_markup=kb.approve_subscription)
-                else:
-                    promocode_check = False
-            else:
-                promocode_check = False
-        else:
-            promocode_check = False
-        if not promocode_check:
-            await state.update_data(promocode_id=None)
-            await state.set_state(New_subscription.promocode)
-            await message.answer(f'Такой промокод не существует либо закончился.'
-                                 f'\nОтправьте действующий промокод ответным сообщением'
-                                      ,reply_markup=kb.continue_without_promocode)
-    except Exception as e:
-        # Запись ошибки в лог
-        logging.exception("An error occurred: %s", exc_info=e)
-
-# Оформляем новую подписку. Отправляем подтверждение, что подписка оформлена
-@router.callback_query(F.data == 'approve_subscription', New_subscription.approve)
-async def new_subscription(callback:CallbackQuery, state:FSMContext):
-    await delete_one_messages(callback.message)
-    try:
-        data = await state.get_data()
-        await callback.message.answer(f'<b>Подписка оформлена!</b>'
-                                      f'\nНаправляем Вам счет на оплату.'
-                                      f'\nПодписка будет активирована после оплаты счета.'
-                                      f'\n\nПросим оплачивать счет только со счета зарегистрированной в сервисе организации/ИП.'
-                                      f'\nНе оплачивайте подписку с личного счета физ.лица. '
-                                      f'В случае оплаты подписки со счета физ.лица '
-                                      f'мы вернем Вам деньги, но подписка не будет активирована.'
-                                      f'\nДля быстрого распознавания платежа просим '
-                                      f'обязательно указывать номер счета в назначении платежа!'
-                                      ,reply_markup=kb.main_kb(callback.from_user.id), parse_mode=ParseMode.HTML)
-        await new_subscription_with_invoice(seller_id=int(data['seller_id']),
-                                            subscription_type=data['subscription_type'],
-                                            date_start=datetime.now(),
-                                            promocode_id = data['promocode_id'],
-                                            requestor_tg_id = int(callback.from_user.id))
-        await state.clear()
-    except Exception as e:
-        # Запись ошибки в лог
-        # logging.exception("An error occurred: %s", exc_info=e)
-        logging.exception("An error occurred", exc_info=True)
-
-
-@router.message(F.text == '💼 О сервисе')
-@log_and_notify_admin
-async def about_service(message: Message, state: FSMContext):
-    await delete_one_messages(message)
-    await state.clear()
-    path = config.templates_path + 'О сервисе.jpg'
-    photo = FSInputFile(filename='photo', path=path)
-    await message.answer_photo(photo=photo,
-                               caption=f'FindirExpress - сервис автоматизации и анализа данных на марткетплейсах.'
-                                       f'\n\nДля начала работы необходимо перейти в раздел "Профиль" и зарегистрироваться как пользователь. '
-                                       f'Далее нужно добавить компанию.'
-                                       f'\n\nЛюбые вопросы можно задавать в поддержку или в наш чат.'
-                                       
-                                       f'\n\nСсылка на наш сайт => финдирэкспресс.рф'
-                                       f'\nКанал по оцифровке ВБ => @FindirExpressChannel'
-                                       f'\nЧат по оцифровке ВБ => @FindirExpressCommunity'
-                               , reply_markup=kb.main_kb(message.from_user.id))
-

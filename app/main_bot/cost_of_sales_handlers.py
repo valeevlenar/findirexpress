@@ -7,14 +7,13 @@ import logging
 
 from app.admin.admin_message import send_message_to_admin
 from app.app_logic import run_with_semaphore
-from app.checks import check_user_status, check_user_companies, check_active_subscription, \
-    check_user_access_to_cost_for_user_tg_id
+from app.checks import check_user_status, check_user_companies, check_user_access_to_cost_for_user_tg_id
 from app.database.requests import get_cost_template, set_new_cost_of_items, check_cost
 from app.database.support_functions import delete_one_messages, \
     get_company_name_by_seller_id, check_first_cost_set_status, update_first_cost_template_status_true
 from app.main_bot.cost_of_sales_keyboards import cost_of_sales_menu, get_cost_template_from_user_menu, \
     want_to_recalc_pl_for_last_week
-from app.main_bot.handlers import register_company_text, register_user_text, no_active_subscription_text
+from app.main_bot.handlers import register_company_text, register_user_text
 from app.main_bot.keyboards import create_companies_keyboard
 from app.main_bot.states import Send_cost_template_to_user, Get_cost_template_from_user
 import app.main_bot.keyboards as kb
@@ -61,18 +60,14 @@ async def get_cost_file(callback: CallbackQuery, state: FSMContext):
             await state.update_data(seller_id=int(callback.data))
             data = await state.get_data()
             seller_id = int(data["seller_id"])
-            if await check_active_subscription(seller_id=seller_id):
-                caption = f'Направляем шаблон с себестоимостью товаров'
-                await get_cost_template(seller_id=seller_id, requestor_tg_id=int(callback.from_user.id), caption=caption)
-                await callback.message.answer(f'Для загрузки заполненного шаблона нажмите кнопку '
-                                              f'"Загрузить шаблон с себестоимостью товаров".'
-                                              f'\n\nЭто можно сделать позже, '
-                                              f'для этого зайдите в раздел "Себестоимость товаров" '
-                                              f'главного меню и нажмите кнопку "Загрузить шаблон с себестоимостью товаров"',
-                                              reply_markup=get_cost_template_from_user_menu)
-            else:
-                await callback.message.answer(no_active_subscription_text,
-                                              reply_markup=kb.main_kb(callback.message.from_user.id))
+            caption = f'Направляем шаблон с себестоимостью товаров'
+            await get_cost_template(seller_id=seller_id, requestor_tg_id=int(callback.from_user.id), caption=caption)
+            await callback.message.answer(f'Для загрузки заполненного шаблона нажмите кнопку '
+                                          f'"Загрузить шаблон с себестоимостью товаров".'
+                                          f'\n\nЭто можно сделать позже, '
+                                          f'для этого зайдите в раздел "Себестоимость товаров" '
+                                          f'главного меню и нажмите кнопку "Загрузить шаблон с себестоимостью товаров"',
+                                          reply_markup=get_cost_template_from_user_menu)
         else:
             seller_title = await get_company_name_by_seller_id(seller_id=int(callback.data))
             await state.clear()
@@ -116,13 +111,8 @@ async def get_cost_file (callback: CallbackQuery,state:FSMContext):
             await state.update_data(seller_id=int(callback.data))
             await state.update_data(requestor_tg_id=int(callback.from_user.id))
 
-            if await check_active_subscription(seller_id=int(callback.data)):
-                await state.set_state(Get_cost_template_from_user.cost_file)
-                await callback.message.answer("Отправьте заполненный шаблон с себестоимостью ответным сообщением.", reply_markup=kb.cost_file_cancel_send)
-            else:
-                await state.clear()
-                await callback.message.answer(no_active_subscription_text,
-                                              reply_markup=kb.main_kb(callback.message.from_user.id))
+            await state.set_state(Get_cost_template_from_user.cost_file)
+            await callback.message.answer("Отправьте заполненный шаблон с себестоимостью ответным сообщением.", reply_markup=kb.cost_file_cancel_send)
         else:
             seller_title = await get_company_name_by_seller_id(seller_id=int(callback.data))
             await state.clear()

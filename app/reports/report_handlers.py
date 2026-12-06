@@ -5,10 +5,10 @@ from aiogram import Router, F
 from aiogram.fsm.context import FSMContext
 from aiogram.types import Message, CallbackQuery
 
-from app.checks import check_user_status, check_user_companies, check_active_subscription
+from app.checks import check_user_status, check_user_companies
 from app.database.support_functions import delete_one_messages
 from app.main_bot import keyboards as kb
-from app.main_bot.handlers import register_company_text, register_user_text, no_active_subscription_text
+from app.main_bot.handlers import register_company_text, register_user_text
 from app.main_bot.keyboards import reports_kb, create_companies_keyboard
 from app.main_bot.states import Reports_on_demand
 from app.managers.managers_functions import check_manager_companies
@@ -59,15 +59,11 @@ async def get_cost_file(callback: CallbackQuery, state: FSMContext):
         await state.update_data(seller_id=callback.data)
         data = await state.get_data()
         seller_id = int(data["seller_id"])
-        if await check_active_subscription(seller_id=seller_id):
-            data = await state.get_data()
-            report_type = data["report_type"]
-            report_keyboard = await generate_report_keyboard(page=0, report_type=report_type, seller_id=seller_id)
-            await callback.message.answer("📅 Выберите период отчета:", reply_markup=report_keyboard)
-            await state.set_state(Reports_on_demand.select_period)
-        else:
-            await state.clear()
-            await callback.message.answer(no_active_subscription_text, reply_markup=kb.main_kb(callback.message.from_user.id))
+        data = await state.get_data()
+        report_type = data["report_type"]
+        report_keyboard = await generate_report_keyboard(page=0, report_type=report_type, seller_id=seller_id)
+        await callback.message.answer("📅 Выберите период отчета:", reply_markup=report_keyboard)
+        await state.set_state(Reports_on_demand.select_period)
     except Exception as e:
         # Запись ошибки в лог
         logging.exception("An error occurred: %s", exc_info=e)

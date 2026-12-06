@@ -8,9 +8,7 @@ def admin_kb(tg_id: int):
     kb_list = [
         [KeyboardButton(text='Статус системы')],
         [KeyboardButton(text='Отчет по выгрузке остатков')],
-        [KeyboardButton(text="Компании и подписки")],
-        [KeyboardButton(text="Промокоды")],
-        [KeyboardButton(text="Реферальная программа")],
+        [KeyboardButton(text="Компании")],
         [KeyboardButton(text="Рассылки")]
     ]
 
@@ -34,7 +32,6 @@ tech_admin_menu = InlineKeyboardMarkup(inline_keyboard=[
     [InlineKeyboardButton(text='Сохранить остатки в эксель',callback_data="save_stocks_to_excel")],
     [InlineKeyboardButton(text='Заполнить себестоимость в таблице Stock',callback_data="set_cost_for_stock")],
     [InlineKeyboardButton(text='Восстановить названия в goods_cost',callback_data="restore_goods_costs_names")],
-    [InlineKeyboardButton(text='Отправить ответ',callback_data="send_support_reply")],
     [InlineKeyboardButton(text='Проверить расходы на хранение по селлеру',callback_data="check_storage_costs_allocation")],
     [InlineKeyboardButton(text='Проверить аллокацию маркетинга по селлеру',callback_data="check_marketing_allocation")],
     [InlineKeyboardButton(text='Найти ошибки в аллокации маркетинга по advert_id по селлеру',callback_data="check_marketing_allocation_by_advert_id")],
@@ -44,11 +41,7 @@ tech_admin_menu = InlineKeyboardMarkup(inline_keyboard=[
     ], resize_keyboard=True, input_field_placeholder='Выберите пункт меню')
 
 companies_and_subscriptions = InlineKeyboardMarkup(inline_keyboard=[
-    [InlineKeyboardButton(text='Дать промо подписку', callback_data="promo_subscription")],
     [InlineKeyboardButton(text='Заблокировать компанию', callback_data="block_company")],
-    [InlineKeyboardButton(text='Проверить подписки', callback_data="check_subscriptions")],
-    [InlineKeyboardButton(text='Проверить сроки подписок', callback_data="check_subscriptions_dates")],
-    [InlineKeyboardButton(text='Проверить статусы оплаты', callback_data="check_invoices_status")],
     [InlineKeyboardButton(text='Назад в Главное меню', callback_data="back_to_main_menu")]
     ], resize_keyboard=True, input_field_placeholder='Выберите пункт меню')
 
@@ -60,25 +53,6 @@ admin_approve = InlineKeyboardMarkup(inline_keyboard=[
 cancel = InlineKeyboardMarkup(inline_keyboard=[
     [InlineKeyboardButton(text='Отменить', callback_data="cancel")]
     ], resize_keyboard=True)
-
-promocodes_kb = InlineKeyboardMarkup(inline_keyboard=[
-    [InlineKeyboardButton(text='Действующие промокоды', callback_data="active_promocodes")],
-    [InlineKeyboardButton(text='Создать промокод', callback_data="create_promocode")],
-    [InlineKeyboardButton(text='Удалить промокод', callback_data="delete_promocode")],
-    [InlineKeyboardButton(text='Назад в Главное меню', callback_data="back_to_main_menu")]
-    ], resize_keyboard=True, input_field_placeholder='Выберите пункт меню')
-
-promocodes_types = InlineKeyboardMarkup(inline_keyboard=[
-    [InlineKeyboardButton(text='Скидка в виде %', callback_data="percentage")],
-    [InlineKeyboardButton(text='Скидка в виде суммы', callback_data="amount")],
-    [InlineKeyboardButton(text='Отменить', callback_data="cancel")]
-    ], resize_keyboard=True, input_field_placeholder='Выберите пункт меню')
-
-referral_kb = InlineKeyboardMarkup(inline_keyboard=[
-    [InlineKeyboardButton(text='Отчет по реферальной программе', callback_data="referrals_report")],
-    [InlineKeyboardButton(text='Создать новый канал', callback_data="create_referral_channel")],
-    [InlineKeyboardButton(text='Назад в Главное меню', callback_data="back_to_main_menu")]
-    ], resize_keyboard=True, input_field_placeholder='Выберите пункт меню')
 
 
 sending_messages_kb = InlineKeyboardMarkup(inline_keyboard=[
