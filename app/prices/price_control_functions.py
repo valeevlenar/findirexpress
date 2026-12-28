@@ -15,7 +15,7 @@ from app.database.support_functions import get_chat_id_by_seller_id, get_seller_
 from app.prices.price_db_requests import new_product_price, set_new_prices_in_db
 from app.prices.price_get_data import get_goods_in_sale
 from app.main_bot.main_bot import bot
-from app.prices.prices_wb_requests import send_new_prices_and_discounts_to_wb, send_new_size_prices_to_wb, \
+from app.prices.prices_wb_requests import quarantined_articles, send_new_prices_and_discounts_to_wb, send_new_size_prices_to_wb, \
     send_new_wb_club_discounts_to_wb
 
 from openpyxl.styles import Font, PatternFill, Border, Side, Alignment
@@ -601,9 +601,16 @@ async def send_new_prices_to_wb_main(session, seller_id,products_for_price_updat
 @log_and_notify_admin
 async def send_new_prices_and_discounts_to_wb_generator(session, seller_id, products_for_price_and_discount_update):
     try:
+        quarantine = await quarantined_articles(session, seller_id)
+        blocked = {row['nmID'] for row in products_for_price_and_discount_update} & quarantine
+        if blocked:
+            logging.warning("WB price quarantine, seller %s: %s", seller_id, sorted(blocked))
+            products_for_price_and_discount_update = [
+                row for row in products_for_price_and_discount_update if row['nmID'] not in blocked
+            ]
         price_update_limit = 1
         products_for_price_and_discount_update_limited = [products_for_price_and_discount_update[i:i + price_update_limit] for i in range(0, len(products_for_price_and_discount_update), price_update_limit)]
-        status = True
+        status = not blocked
         # Для каждой части списка отдельно отправляем цены на апдейт:
         for products_for_price_and_discount_update_short in products_for_price_and_discount_update_limited:
             await asyncio.sleep(1)

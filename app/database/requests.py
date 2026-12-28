@@ -88,8 +88,33 @@ async def set_company(session, data, tg_id):
         return seller_id
 
 # проверяем, что по всем товарам заполнена себестоимость
+async def inherit_missing_costs(session, seller_id):
+    """Copy a single agreed cost to new barcodes of the same WB item and size."""
+    result = await session.execute(sqlalchemy.text("""
+        WITH sources AS (
+            SELECT seller_id, nm_id, ts_name, min(cost) AS cost
+            FROM goods_cost
+            WHERE seller_id = :seller_id AND nm_id > 0 AND btrim(ts_name) <> ''
+              AND cost > 0
+            GROUP BY seller_id, nm_id, ts_name
+            HAVING min(cost) = max(cost) AND max(cost) < 'Infinity'::float8
+        )
+        UPDATE goods_cost AS target SET cost = src.cost
+        FROM sources AS src
+        WHERE target.seller_id = src.seller_id AND target.nm_id = src.nm_id
+          AND target.ts_name = src.ts_name AND target.cost = 0
+        RETURNING target.id
+    """), {"seller_id": seller_id})
+    ids = result.scalars().all()
+    if ids:
+        logging.info("Inherited cost for %d barcodes in seller %s", len(ids), seller_id)
+    return ids
+
+
 @with_session
 async def check_cost(session, seller_id):
+    if await inherit_missing_costs(session, seller_id):
+        await session.commit()
     # Выгружаем все товары по селлеру из таблицы Goods cost и проверяем, что себестоимость не 0:
     goods = await session.execute(select(Goods_cost.barcode,
                                          Goods_cost.cost).
@@ -122,6 +147,8 @@ async def check_cost(session, seller_id):
 # формируем и отправляем пользователю шаблон для заполнения себестоимости
 @with_session
 async def get_cost_template(session, seller_id, requestor_tg_id, caption):
+    if await inherit_missing_costs(session, seller_id):
+        await session.commit()
     if await check_company_status(session=session, seller_id=seller_id):
         query = (sqlalchemy.Select(Goods_cost.seller_inn.label('ИНН продавца'),
                                   Goods_cost.subject_name.label('Предмет'),
@@ -244,6 +271,8 @@ async def set_new_cost_of_items(session, seller_id: int, costs_new, requestor_tg
             # print('не  ок')
             barcode_check = False
     if barcode_check:
+        if await inherit_missing_costs(session, seller_id):
+            await session.commit()
         await Goods_cost_template.cost_template_upload(session=session, seller_id=seller_id, template_type='uploaded')
         return True
     else:

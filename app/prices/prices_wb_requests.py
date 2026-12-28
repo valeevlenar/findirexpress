@@ -41,6 +41,40 @@ async def get_goods_and_prices_from_wb(offset, price_api):
         # ИСПРАВЛЕНО: Возвращаем два None вместо неявного одного
         return None, None
 
+async def quarantined_articles(session, seller_id):
+    api_key = await get_prices_api_for_seller_id(session=session, seller_id=seller_id)
+    articles = set()
+    for offset in range(0, 10000, 100):
+        response = await get_price_response(
+            'https://discounts-prices-api.wildberries.ru/api/v2/quarantine/goods',
+            {'Authorization': api_key}, {'limit': 100, 'offset': offset},
+        )
+        response.raise_for_status()
+        payload = response.json()
+        if payload.get('error'):
+            raise RuntimeError('WB quarantine check failed')
+        rows = (payload['data'] or {}).get('quarantineGoods') or []
+        articles.update(row['nmID'] for row in rows)
+        if len(rows) < 100:
+            return articles
+        await asyncio.sleep(1)
+    raise RuntimeError("WB quarantine list incomplete")
+
+
+async def price_upload_errors(api_key, upload_id):
+    response = await get_price_response(
+        'https://discounts-prices-api.wildberries.ru/api/v2/history/goods/task',
+        {'Authorization': api_key},
+        {'uploadID': upload_id, 'limit': 1000, 'offset': 0},
+    )
+    response.raise_for_status()
+    rows = (response.json().get('data') or {}).get('historyGoods')
+    if not rows:
+        logging.warning("WB returned no price details for upload %s", upload_id)
+        return None
+    return {row['nmID']: row['errorText'] for row in rows if row.get('errorText')}
+
+
 @log_and_notify_admin
 async def send_new_prices_and_discounts_to_wb(session, seller_id, products_for_price_and_discounts_update):
     try:
@@ -70,12 +104,13 @@ async def send_new_prices_and_discounts_to_wb(session, seller_id, products_for_p
                         return False  # Прерываем цикл, так как произошел сбой
                     # ====================================
 
-                    if int(upload_id_status) == 3:
-                        return True
-                    elif int(upload_id_status) == 4 or int(upload_id_status) == 5 or int(upload_id_status) == 6:
-                        return False
-                    elif int(upload_id_status) != 3 and int(upload_id_status) != 4 and int(upload_id_status) != 5 and int(upload_id_status) != 6:
-                        await asyncio.sleep(10)
+                    if int(upload_id_status) in (3, 4, 5, 6):
+                        errors = await price_upload_errors(active_api, upload_id)
+                        if errors:
+                            logging.warning("WB seller %s upload %s: %s", seller_id, upload_id, errors)
+                            return False
+                        return int(upload_id_status) == 3 and errors is not None
+                    await asyncio.sleep(10)
                 return False
             else:
                 await send_message_to_admin(f'Ошибка в функции обновления цен на ВБ'
