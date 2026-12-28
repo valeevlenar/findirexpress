@@ -144,7 +144,8 @@ async def get_detailed_stock_table_by_article(session, ws, seller_id, date_from,
                          Goods_cost.sa_name,
                          Goods_cost.nm_id).
                   where(Goods_cost.seller_id == seller_id).
-                  group_by(Goods_cost.subject_name, Goods_cost.brand, Goods_cost.sa_name, Goods_cost.nm_id).subquery())
+                  distinct(Goods_cost.nm_id).
+                  order_by(Goods_cost.nm_id, Goods_cost.id.desc()).subquery())
 
     result = await session.execute(select(goods_subq.c.subject_name.label('Предмет'),
                                           goods_subq.c.brand.label('Бренд'),
