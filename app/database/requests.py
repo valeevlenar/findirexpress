@@ -89,7 +89,7 @@ async def set_company(session, data, tg_id):
 
 # проверяем, что по всем товарам заполнена себестоимость
 async def inherit_missing_costs(session, seller_id):
-    """Copy a single agreed cost to new barcodes of the same WB item and size."""
+    """Prefer the exact size, then a unique cost across sizes of the same item."""
     result = await session.execute(sqlalchemy.text("""
         WITH sources AS (
             SELECT seller_id, nm_id, ts_name, min(cost) AS cost
@@ -98,11 +98,22 @@ async def inherit_missing_costs(session, seller_id):
               AND cost > 0
             GROUP BY seller_id, nm_id, ts_name
             HAVING min(cost) = max(cost) AND max(cost) < 'Infinity'::float8
+        ), items AS (
+            SELECT seller_id, nm_id, min(cost) AS cost
+            FROM goods_cost
+            WHERE seller_id = :seller_id AND nm_id > 0 AND cost > 0
+            GROUP BY seller_id, nm_id
+            HAVING min(cost) = max(cost) AND max(cost) < 'Infinity'::float8
+        ), resolved AS (
+            SELECT g.id, coalesce(s.cost, i.cost) AS cost
+            FROM goods_cost g
+            LEFT JOIN sources s USING (seller_id, nm_id, ts_name)
+            LEFT JOIN items i USING (seller_id, nm_id)
+            WHERE g.seller_id = :seller_id AND g.cost = 0
         )
         UPDATE goods_cost AS target SET cost = src.cost
-        FROM sources AS src
-        WHERE target.seller_id = src.seller_id AND target.nm_id = src.nm_id
-          AND target.ts_name = src.ts_name AND target.cost = 0
+        FROM resolved AS src
+        WHERE target.id = src.id AND target.cost = 0 AND src.cost IS NOT NULL
         RETURNING target.id
     """), {"seller_id": seller_id})
     ids = result.scalars().all()
@@ -205,7 +216,8 @@ async def get_cost_template(session, seller_id, requestor_tg_id, caption):
 async def set_new_cost_of_items(session, seller_id: int, costs_new, requestor_tg_id):
     chat_id = requestor_tg_id
     seller_inn = await get_seller_inn_by_seller_id(session=session, seller_id=seller_id)
-    barcode_check = True
+    barcode_check = bool(costs_new)
+    pending = set()
     # Нормализация ключей
     normalized_costs = []
     for item in costs_new:
@@ -247,7 +259,7 @@ async def set_new_cost_of_items(session, seller_id: int, costs_new, requestor_tg
         else:
             seller_inn_without_zero = seller_inn
         # print(item_barcode,item_inn,item_cost)
-        if item_barcode != "" and (len(item_barcode)<=20) and item_cost>0 and seller_inn_without_zero==item_inn_without_zero:
+        if item_barcode != "" and (len(item_barcode)<=20) and 0 <= item_cost < float("inf") and seller_inn_without_zero==item_inn_without_zero:
             # print('пока ок')
             barcode_id = await session.scalar(
                 select(Goods_cost.id).where(
@@ -261,21 +273,27 @@ async def set_new_cost_of_items(session, seller_id: int, costs_new, requestor_tg
 
             if not barcode_id:
                 barcode_check = False
+            elif item_cost == 0:
+                pending.add(barcode_id)
             else:
-                async with session.begin_nested():
-                    query = sqlalchemy.update(Goods_cost).where(Goods_cost.id == barcode_id).values(cost=item_cost)
-                    await session.execute(query)
-
-                await session.commit()
+                await session.execute(sqlalchemy.update(Goods_cost).where(
+                    Goods_cost.id == barcode_id, Goods_cost.seller_id == seller_id
+                ).values(cost=item_cost))
         else:
-            # print('не  ок')
             barcode_check = False
     if barcode_check:
-        if await inherit_missing_costs(session, seller_id):
-            await session.commit()
+        await inherit_missing_costs(session, seller_id)
+        if pending:
+            unresolved = await session.scalar(select(Goods_cost.id).where(
+                Goods_cost.id.in_(pending), Goods_cost.cost == 0
+            ).limit(1))
+            barcode_check = unresolved is None
+    if barcode_check:
+        await session.commit()
         await Goods_cost_template.cost_template_upload(session=session, seller_id=seller_id, template_type='uploaded')
         return True
     else:
+        await session.rollback()
         await bot.send_message(chat_id,"В шаблоне есть ошибки. "
                                        "Исправьте ошибки, либо заново "
                                        "скачайте шаблон для заполнения "

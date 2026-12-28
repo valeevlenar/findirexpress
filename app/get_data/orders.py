@@ -87,66 +87,33 @@ async def get_orders_by_seller(seller_id):
 
 @log_and_notify_admin
 async def handle_initial_upload(seller_id, active_api, end_of_yesterday):
-    date_from = await start_for_downloading_data_func()
-    date_from_str = date_from.strftime('%Y-%m-%d')
-
-    orders_df = await get_orders_data(seller_id=seller_id, active_api=active_api, date_from=date_from_str, flag=0)
-    if orders_df.empty:
-        logging.info(f'Seller_id: {seller_id}. No initial orders')
-        return True
-
-    last_date = orders_df['order_date'].max()
-    filtered_df = orders_df[orders_df['order_date'] != last_date]
-
-    if not filtered_df.empty:
-        logging.info(f'Seller_id: {seller_id}. Сохраняем заказы c {date_from_str}')
-        if await bulk_save_orders(seller_id, filtered_df.to_dict('records')) is False:
-            return False
-
-    if last_date < end_of_yesterday:
-        return await handle_incremental_upload(seller_id=seller_id,
-                                               active_api=active_api,
-                                               last_date=last_date,
-                                               end_of_yesterday=end_of_yesterday)
-
-    return True
+    start = await start_for_downloading_data_func()
+    return await load_closed_orders(seller_id, active_api, start, end_of_yesterday)
 
 
 @log_and_notify_admin
 async def handle_incremental_upload(seller_id, active_api, last_date, end_of_yesterday):
-    try:
-        date_str = last_date.strftime('%Y-%m-%d')
-        logging.info(f'Seller_id: {seller_id}. Дозагрузка данных. Делаем ОДИН запрос с {date_str} по сейчас.')
+    start = (last_date + timedelta(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+    return await load_closed_orders(seller_id, active_api, start, end_of_yesterday)
 
-        # БД закрыта. Спокойно ждем WB.
-        orders_data = await get_orders_data(
-            seller_id=seller_id,
-            active_api=active_api,
-            date_from=date_str,
-            flag=0
-        )
 
-        if not orders_data.empty:
-            filtered_df = orders_data[pd.to_datetime(orders_data['order_date']) <= pd.to_datetime(end_of_yesterday)]
-
-            if not filtered_df.empty:
-                logging.info(
-                    f'Seller_id: {seller_id}. Нашли {len(filtered_df)} строк за пропущенный период. Сохраняем...')
-                if await bulk_save_orders(seller_id, filtered_df.to_dict('records')) is False:
-                    return False
-            else:
-                logging.info(f'Seller_id: {seller_id}. Новых заказов до даты {end_of_yesterday} не найдено.')
-        else:
-            logging.info(f'Seller_id: {seller_id}. API WB вернул пустой список заказов.')
-
-        logging.info(f'Seller_id: {seller_id}. Успешно обработан. Пауза 65с перед следующим селлером.')
-        await asyncio.sleep(65)
-
+async def load_closed_orders(seller_id, active_api, start, end):
+    if start.date() > end.date():
         return True
-
-    except Exception as e:
-        await handle_error(f'Incremental upload error (seller {seller_id})', e)
+    # flag=1 selects the order date. For multi-day catch-up flag=0 returns
+    # changes since midnight, including partial totals for older orders.
+    flag = int(start.date() == end.date())
+    data = await get_orders_data(seller_id=seller_id, active_api=active_api,
+                                 date_from=start.strftime('%Y-%m-%d'), flag=flag)
+    if not isinstance(data, pd.DataFrame):
         return False
+    if data.empty:
+        return True
+    days = pd.to_datetime(data['order_date']).dt.date
+    closed = data[days.between(start.date(), end.date())]
+    if closed.empty:
+        return True
+    return await bulk_save_orders(seller_id, closed.to_dict('records')) is not False
 
 
 @log_and_notify_admin
@@ -160,6 +127,8 @@ async def get_orders_data(seller_id, active_api, date_from, flag):
                 params={'dateFrom': date_from, 'flag': flag}
             )
         if orders_data:
+            if not flag and len(orders_data) >= 80000:
+                raise ValueError("WB orders response reached the row limit, refusing partial totals")
             return process_orders_data(orders_data)
         else:
             return pd.DataFrame()
@@ -209,8 +178,7 @@ def process_orders_data(data):
         return grouped
 
     except KeyError as e:
-        logging.error(f"KeyError in process_orders_data: {e}")
-        return pd.DataFrame()
+        raise ValueError(f"Missing WB order field: {e}") from e
 
 
 @log_and_notify_admin
@@ -239,19 +207,17 @@ async def bulk_save_orders(seller_id, orders_data):
                 for chunk in chunker(orders_to_insert, CHUNK_SIZE_ORDERS):
                     stmt = insert(Orders).values(chunk)
 
-                    # === ВОТ ЗДЕСЬ МЕНЯЕМ ЛОГИКУ СОХРАНЕНИЯ ===
-                    # Указываем базе: если заказ с таким seller_id, order_date и barcode уже есть,
-                    # то просто обнови его количество, сумму и дату изменения.
+                    # A partial refresh must never shrink an existing daily total.
                     stmt = stmt.on_conflict_do_update(
                         index_elements=['seller_id', 'order_date', 'barcode'],
                         set_={
                             'quantity': stmt.excluded.quantity,
                             'total_sum': stmt.excluded.total_sum,
                             'updated_at': stmt.excluded.updated_at
-                        }
+                        },
+                        where=stmt.excluded.quantity >= Orders.quantity,
                     )
                     await session.execute(stmt)
-                    # ==========================================
 
             # Блок async with session.begin() сам сделает commit() здесь!
             logging.info(f'Seller {seller_id}: Inserted/Updated {len(orders_to_insert)} orders')
