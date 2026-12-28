@@ -68,6 +68,7 @@ async def get_detailed_stock_table_by_article(session, ws, seller_id, date_from,
                            func.sum(Sales.full_comission).label('full_comission'),
                            func.sum(Sales.delivery_rub).label('logistic_costs'),
                            func.sum(Sales.storage_fee).label('storage_fee'),
+                           func.sum(Sales.acceptance).label('barcode_acceptance'),
                            func.sum(Sales.other_deductions).label('other_deductions'),
                            func.sum(Sales.penalty).label('penalty'),
                            func.sum(Sales.tax_costs).label('tax_costs'),
@@ -179,7 +180,8 @@ async def get_detailed_stock_table_by_article(session, ws, seller_id, date_from,
                                               'other_deductions'),
                                           cast(func.sum(sales_result.c.penalty), Float).label('penalty'),
                                           cast(func.sum(storage_result.c.storage_costs), Float).label('storage'),
-                                          cast(func.sum(paid_acceptance_result.c.paid_acceptance), Float).label(
+                                          cast(func.sum((func.coalesce(paid_acceptance_result.c.paid_acceptance, 0) +
+                                           func.coalesce(sales_result.c.barcode_acceptance, 0))), Float).label(
                                               'paid_acceptance'),
                                           cast(func.sum(average_stocks_result.c.average_quantity), Float).label(
                                               'average_stocks'),
