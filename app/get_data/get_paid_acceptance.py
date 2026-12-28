@@ -7,7 +7,7 @@ import logging
 from sqlalchemy import select, func
 from app.admin.admin_message import send_message_to_admin
 from app.database.apirequests import ApiClient
-from app.database.models import Paid_acceptance, DataDates
+from app.database.models import Paid_acceptance, DataDates, Seller
 from app.database.support_functions import get_api_by_seller_id
 from app.dates import end_of_yesterday_func, start_for_downloading_data_func, get_end_of_month
 from app.wrappers import log_and_notify_admin
@@ -83,10 +83,13 @@ async def get_paid_acceptance_costs_by_seller(session,seller_id):
         return False
 
 async def set_paid_acceptance_checked_period(session, seller_id, date_to):
-    async with session.begin_nested():
-        query = sqlalchemy.update(DataDates).where(DataDates.seller_id == seller_id).values(last_paid_acceptance_date_checked=date_to)
-        await session.execute(query)
-
+    # Serialize the initial checkpoint even for cabinets with no acceptance fees.
+    await session.scalar(select(Seller.id).where(Seller.id == seller_id).with_for_update())
+    row = await session.scalar(select(DataDates).where(DataDates.seller_id == seller_id))
+    if row is None:
+        session.add(DataDates(seller_id=seller_id, last_paid_acceptance_date_checked=date_to))
+    elif row.last_paid_acceptance_date_checked is None or row.last_paid_acceptance_date_checked < date_to:
+        row.last_paid_acceptance_date_checked = date_to
     await session.commit()
 
 async def process_paid_acceptance_period(session, seller_id, date_from, date_to):

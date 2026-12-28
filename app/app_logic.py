@@ -100,6 +100,19 @@ async def main_regular_reporting_function():
 
         await asyncio.gather(*tasks)
 
+        expected = await end_of_Reporting_Week_func()
+        async with async_session() as audit:
+            rows = (await audit.execute(
+                select(Seller.seller_title, Seller.last_weekly_pl_sent_date)
+                .where(Seller.status == 'Active', Seller.service_status.is_(True))
+            )).all()
+        for title, last_sent in rows:
+            if last_sent is None or last_sent < expected:
+                last = last_sent.strftime('%d.%m.%Y') if last_sent else 'нет отправок'
+                await send_message_to_admin(
+                    f'{title}. Отчёт по {expected:%d.%m.%Y} ещё не отправлен. '
+                    f'Последний отчёт — {last}.'
+                )
         await send_report_summary(active_sellers)
     except Exception as e:
         await send_message_to_admin(f'Ошибка в основной отчетной функции!')
