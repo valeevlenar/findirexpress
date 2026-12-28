@@ -1,4 +1,5 @@
-from datetime import timedelta, datetime
+from datetime import datetime, timezone
+from app.database.token_expiry import expiry_date
 import logging
 import sqlalchemy
 from sqlalchemy import select
@@ -82,7 +83,7 @@ async def daily_check_price_api(session):
     # Последовательно для каждого селлера
     for seller in companies_for_price_api_check:
         seller_id = seller['id']
-        api_to_check = await session.execute(select(PriceApiKeys.id,
+        api_to_check = await session.execute(select(PriceApiKeys.id, PriceApiKeys.price_wb_api,
                                                      PriceApiKeys.api_date_created).
                                               where(PriceApiKeys.seller_id==seller_id,
                                                     PriceApiKeys.api_status=='active').
@@ -91,10 +92,10 @@ async def daily_check_price_api(session):
         if api_to_check is None:
             logging.info("Seller_id: %s. Нет активного ключа цен для проверки срока", seller_id)
             continue
-        api_created_at = api_to_check['api_date_created']
-        api_expiry_date = api_created_at+timedelta(days=180)
-        today = datetime.now()
-        api_days_left = (api_expiry_date-today).days
+        expiry = expiry_date(api_to_check['price_wb_api'], api_to_check['api_date_created'])
+        if expiry is None:
+            continue
+        api_days_left = (expiry - datetime.now(timezone.utc)).days
         if api_days_left<10:
             chat_id = await get_chat_id_by_seller_id(session=session,
                                                      seller_id=seller_id)
@@ -103,7 +104,7 @@ async def daily_check_price_api(session):
             await bot.send_message(chat_id=chat_id,
                                    text=f'❗️ Внимание ❗️ '
                                         f'\n\nСрок действия API-ключа в категории "Цены и скидки" по {seller_title} истекает '
-                                        f'менее чем через {api_days_left} дней.'
+                                        f'{expiry.strftime("%d.%m.%Y %H:%M")} UTC.'
                                         f'\n\nЧтобы продолжать без перебоев пользоваться '
                                         f'сервисом выгрузите новый API-ключ для категории "Цены и скидки" в личном кабинете ВБ '
                                         f'и загрузите его в разделе "Контроль цен".')

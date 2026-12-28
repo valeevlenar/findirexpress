@@ -25,7 +25,7 @@ class Sales(Base):
     date_to: Mapped[str] = mapped_column(String(120))
     create_dt: Mapped[str] = mapped_column(String(120))
     subject_name: Mapped[str] = mapped_column(String(120))
-    nm_id: Mapped[int] = mapped_column(Integer)
+    nm_id: Mapped[int] = mapped_column(BigInteger)
     brand_name: Mapped[str] = mapped_column(String(120))
     sa_name: Mapped[str] = mapped_column(String(120))
     ts_name: Mapped[str] = mapped_column(String(120))

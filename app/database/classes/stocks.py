@@ -1,7 +1,7 @@
 
 from datetime import datetime, timedelta
 
-from sqlalchemy import select, Float, ForeignKey, DateTime, Integer, String, func
+from sqlalchemy import select, Float, ForeignKey, DateTime, BigInteger, Integer, String, func
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database.models import Base
@@ -19,7 +19,7 @@ class Stock(Base):
     date_in_stock_str: Mapped[str] = mapped_column(String(120))
     warehouse_name: Mapped[str] = mapped_column(String(120))
     supplier_article: Mapped[str] = mapped_column(String(120))
-    nmid: Mapped[int]=mapped_column(Integer)
+    nmid: Mapped[int]=mapped_column(BigInteger)
     barcode: Mapped[str] = mapped_column(ForeignKey('goods_cost.barcode'))
     quantity: Mapped[int]=mapped_column(Integer)
     inwaytoclient: Mapped[int]=mapped_column(Integer)

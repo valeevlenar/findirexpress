@@ -151,8 +151,10 @@ async def main_reporting_function_for_seller_id(session, seller_id):
                     pass
             else:
                 counter.increment('error_in_support_get_data')
+                await send_message_to_admin(f'Кабинет {seller_id}. Сбой загрузки данных для отчётов.')
         else:
             counter.increment('no_stocks_counter')
+            await send_message_to_admin(f'Кабинет {seller_id}. Сбой загрузки остатков, отчёты приостановлены.')
         # Запись ошибки в лог
     except Exception as e:
         await send_message_to_admin(f'Ошибка в основной отчетной функции!'
@@ -186,7 +188,8 @@ async def get_support_data(session, seller_id):
                     if await get_prepare_marketing_costs_for_seller(session=session, seller_id=seller_id):
                         # print(seller_id,'закончили маркетинг')
                         logging.info(f'Seller_id: {seller_id} - закончили маркетинг, закончили вспомогательные выгрузки')
-                    return True
+                        return True
+                    return False
                 else:
                     return False
             else:
@@ -408,16 +411,20 @@ async def process_reporting(session, seller_id):
                     reporting = False
                 if reporting == True:
                     logging.info(f'Seller_id: {seller_id}. Готовим недельный отчет_date_from_for_pl={date_from_for_pl}_date_from_for_report={date_from_for_report}_date_to={date_to}')
-                    weekly_status = await weekly_reports_calculation_and_send(session=session,
-                                                                              seller_id=seller_id,
-                                                                              date_from_for_pl=date_from_for_pl,
-                                                                              date_from_for_report=date_from_for_report,
-                                                                              date_to=date_to)
-                    logging.info(f'Seller_id: {seller_id}. Статус недельного отчета: {weekly_status}')
-
-                    if weekly_status:
+                    week_start = date_from_for_report
+                    if latest_weekly_report_sent_date:
+                        week_start = latest_weekly_report_sent_date + timedelta(microseconds=1)
+                    while week_start <= date_to:
+                        week_end = min(week_start + timedelta(days=7, microseconds=-1), date_to)
+                        sent = await weekly_reports_calculation_and_send(
+                            session=session, seller_id=seller_id, date_from_for_pl=date_from_for_pl,
+                            date_from_for_report=week_start, date_to=week_end,
+                        )
+                        if not sent:
+                            return False
                         counter.increment('report_sent_counter')
-                    logging.info(f'Seller_id: {seller_id}. Готовим месячный отчет')
+                        week_start = week_end + timedelta(microseconds=1)
+                        date_from_for_pl = week_start
                     monthly_status = await monthly_report_calculation_and_send(session=session, seller_id=seller_id)
                     logging.info(f'Seller_id: {seller_id}. Статус месячного отчета: {monthly_status}')
                     if monthly_status:
@@ -466,12 +473,14 @@ async def weekly_reports_calculation_and_send (session, seller_id, date_from_for
                                                     date_to=date_to)
             # формируем и отправляем первый месячный PL
             # формируем и отправляем первый недельный PL:
-            await get_weekly_pl(session=session,
+            sent = await get_weekly_pl(session=session,
                                 seller_id=seller_id,
                                 report_creation_type='auto',
                                 date_from=date_from_for_report,
                                 date_to=date_to,
                                 requestor_chat_id=None)
+            if not sent:
+                return False
 
             # обновляем в базе дату отправки отчета
             await update_weekly_report_sent_date(session=session,

@@ -49,7 +49,9 @@ async def get_weekly_pl(session, seller_id: int,report_creation_type: str,date_f
                                                     date_ranges)
 
         # Отправка отчета
-        await send_report(session,
+        if not report:
+            return False
+        sent = await send_report(session,
                           report,
                           seller_id,
                           company_info['name'],
@@ -58,7 +60,7 @@ async def get_weekly_pl(session, seller_id: int,report_creation_type: str,date_f
                           date_from,
                           date_to
                           )
-        return True
+        return sent is not False
 
 # Вспомогательные функции расчета
 
@@ -251,7 +253,7 @@ async def send_report(session, report_data, seller_id, company_name, report_type
     filename = f"{company_name}_еженедельный отчет_{date_from_str}-{date_to_str}.xlsx"
 
     if report_type == 'auto':
-        await send_to_automated_recipients(session, seller_id, report_data, filename, date_from, date_to)
+        return await send_to_automated_recipients(session, seller_id, report_data, filename, date_from, date_to)
     elif report_type == 'on_demand':
         await send_to_user(session, requestor_id, seller_id, report_data, filename, date_from, date_to)
     elif report_type == 'admin':

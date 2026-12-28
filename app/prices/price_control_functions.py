@@ -51,6 +51,8 @@ async def create_price_template_to_seller_on_demand(session, seller_id):
             products_for_price_check = await get_products_for_price_check(session=session,
                                                                           seller_id=seller_id,
                                                                           goods_in_sale=goods_in_sale)
+            if not products_for_price_check:
+                return 'false', None
             price_template = await create_price_template_for_seller(session=session,
                                                                     seller_id=seller_id,
                                                                     products_for_price_check=products_for_price_check)
@@ -117,6 +119,8 @@ async def main_prices_check_function_for_seller(session, seller_id):
                                                                           goods_in_sale=goods_in_sale)
 
             # По каждому товару проверяем, есть ли он в базе
+            if not products_for_price_check:
+                return
             for product in products_for_price_check:
                 price_counter.common_counter += 1
                 product_at_db = await session.execute(select(Products_price.id,

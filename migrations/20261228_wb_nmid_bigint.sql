@@ -1,0 +1,13 @@
+BEGIN;
+SET LOCAL lock_timeout = '5s';
+ALTER TABLE public.goods_cost ALTER COLUMN nm_id TYPE bigint;
+ALTER TABLE public.orders_nm ALTER COLUMN nm_id TYPE bigint;
+ALTER TABLE public.sales ALTER COLUMN nm_id TYPE bigint;
+ALTER TABLE public.supplies ALTER COLUMN nmid TYPE bigint;
+ALTER TABLE public.storage_costs ALTER COLUMN nmid TYPE bigint;
+ALTER TABLE public.paid_acceptance ALTER COLUMN nmid TYPE bigint;
+ALTER TABLE public.marketing_costs_by_sku ALTER COLUMN nmid TYPE bigint;
+ALTER TABLE public.marketing_campaigns_stats ALTER COLUMN nmid TYPE bigint;
+ALTER TABLE public.orders ALTER COLUMN nmid TYPE bigint;
+ALTER TABLE public.stock ALTER COLUMN nmid TYPE bigint;
+COMMIT;

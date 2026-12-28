@@ -11,13 +11,27 @@ from config import goods_and_prices_url, send_new_prices_and_discounts_url, chec
     send_new_size_prices_url, send_new_wb_club_discounts_url
 
 
+async def get_price_response(url, headers, params):
+    for attempt in range(3):
+        try:
+            response = await asyncio.to_thread(
+                requests.get, url, headers=headers, params=params, timeout=(8, 30)
+            )
+            if response.status_code not in (502, 503, 504) or attempt == 2:
+                return response
+        except (requests.Timeout, requests.ConnectionError):
+            if attempt == 2:
+                raise
+        await asyncio.sleep(3 * (attempt + 1))
+
+
 # Получаем список товаров с ценами:
 @log_and_notify_admin
 async def get_goods_and_prices_from_wb(offset, price_api):
     try:
         headers = {'Authorization': price_api}
         params = {'limit': 1000, 'offset': offset}
-        res=requests.get(goods_and_prices_url, headers=headers, params=params, timeout=30)
+        res=await get_price_response(goods_and_prices_url, headers, params)
         status_code = res.status_code
         result = res.json()
         return status_code, result
@@ -37,7 +51,7 @@ async def send_new_prices_and_discounts_to_wb(session, seller_id, products_for_p
             params.append(product)
         # print('мы в функции обновления:', params)
         data = {"data": params}
-        res=requests.post(send_new_prices_and_discounts_url, headers=headers, json=data, timeout=30)
+        res=await asyncio.to_thread(requests.post, send_new_prices_and_discounts_url, headers=headers, json=data, timeout=(10, 60))
         # print(res.status_code)
         # print(res.text)
 
@@ -47,8 +61,7 @@ async def send_new_prices_and_discounts_to_wb(session, seller_id, products_for_p
             if upload_id:
                 # print(upload_id)
                 await asyncio.sleep(1)
-                upload_id_status_checked = False
-                while not upload_id_status_checked:
+                for _ in range(12):
                     upload_id_status = await check_price_update_upload_id_status(session=session,
                                                                                  seller_id=seller_id,
                                                                                  upload_id=upload_id)
@@ -63,15 +76,14 @@ async def send_new_prices_and_discounts_to_wb(session, seller_id, products_for_p
                         return False
                     elif int(upload_id_status) != 3 and int(upload_id_status) != 4 and int(upload_id_status) != 5 and int(upload_id_status) != 6:
                         await asyncio.sleep(10)
+                return False
             else:
                 await send_message_to_admin(f'Ошибка в функции обновления цен на ВБ'
                                             f'\nSeller_id: {seller_id}')
 
         elif res.status_code == 429:
-            await asyncio.sleep(60)
-            await send_new_prices_and_discounts_to_wb(session=session,
-                                                      seller_id=seller_id,
-                                                      products_for_price_and_discounts_update=products_for_price_and_discounts_update)
+            logging.warning("WB price rate limit for seller %s", seller_id)
+            return False
 
         elif res.status_code == 401:
             await unauthorised_price_api_identified(session=session,
@@ -97,7 +109,7 @@ async def send_new_size_prices_to_wb(session, seller_id, products_for_size_price
             params.append(product)
 
         data = {"data": params}
-        res=requests.post(send_new_size_prices_url, headers=headers, json=data, timeout=30)
+        res=await asyncio.to_thread(requests.post, send_new_size_prices_url, headers=headers, json=data, timeout=(10, 60))
 
         if res.status_code == 200:
             result = res.json()
@@ -105,8 +117,7 @@ async def send_new_size_prices_to_wb(session, seller_id, products_for_size_price
             if upload_id:
                 # print(upload_id)
                 await asyncio.sleep(1)
-                upload_id_status_checked = False
-                while not upload_id_status_checked:
+                for _ in range(12):
                     upload_id_status = await check_price_update_upload_id_status(session=session,
                                                                                  seller_id=seller_id,
                                                                                  upload_id=upload_id)
@@ -121,13 +132,14 @@ async def send_new_size_prices_to_wb(session, seller_id, products_for_size_price
                         return False
                     elif int(upload_id_status) != 3 and int(upload_id_status) != 4 and int(upload_id_status) != 5 and int(upload_id_status) != 6:
                         await asyncio.sleep(10)
+                return False
             else:
                 await send_message_to_admin(f'Ошибка в функции цен для размера на ВБ'
                                             f'\nSeller_id: {seller_id}')
 
         elif res.status_code == 429:
-            await asyncio.sleep(60)
-            await send_new_size_prices_to_wb(session, seller_id, products_for_size_price_update)
+            logging.warning("WB price rate limit for seller %s", seller_id)
+            return False
 
         elif res.status_code == 401:
             await unauthorised_price_api_identified(session=session,
@@ -154,7 +166,7 @@ async def send_new_wb_club_discounts_to_wb (session, seller_id, products_for_wb_
 
         # print(params)
         data = {"data": params}
-        res=requests.post(send_new_wb_club_discounts_url, headers=headers, json=data, timeout=30)
+        res=await asyncio.to_thread(requests.post, send_new_wb_club_discounts_url, headers=headers, json=data, timeout=(10, 60))
         # print(res.status_code)
         # print(res.text)
         if res.status_code == 200:
@@ -162,8 +174,7 @@ async def send_new_wb_club_discounts_to_wb (session, seller_id, products_for_wb_
             upload_id = result['data']['id']
             if upload_id:
                 await asyncio.sleep(1)
-                upload_id_status_checked = False
-                while not upload_id_status_checked:
+                for _ in range(12):
                     upload_id_status = await check_price_update_upload_id_status(session=session,
                                                                                  seller_id=seller_id,
                                                                                  upload_id=upload_id)
@@ -178,15 +189,14 @@ async def send_new_wb_club_discounts_to_wb (session, seller_id, products_for_wb_
                         return False
                     elif int(upload_id_status) != 3 and int(upload_id_status) != 4 and int(upload_id_status) != 5 and int(upload_id_status) != 6:
                         await asyncio.sleep(10)
+                return False
             else:
                 await send_message_to_admin(f'Ошибка в функции цен для размера на ВБ'
                                             f'\nSeller_id: {seller_id}')
 
         elif res.status_code == 429:
-            await asyncio.sleep(60)
-            await send_new_wb_club_discounts_to_wb(session=session,
-                                                   seller_id=seller_id,
-                                                   products_for_wb_club_discount_update=products_for_wb_club_discount_update)
+            logging.warning("WB price rate limit for seller %s", seller_id)
+            return False
 
         elif res.status_code == 401:
             await unauthorised_price_api_identified(session=session,
@@ -216,7 +226,7 @@ async def check_price_update_upload_id_status(session, seller_id, upload_id):
                                                         seller_id=seller_id)
         headers = {'Authorization': active_api}
         params = {'uploadID': upload_id}
-        res = requests.get(check_price_update_upload_id_status_url, headers=headers, params=params, timeout=30)
+        res = await get_price_response(check_price_update_upload_id_status_url, headers, params)
         # print(res.status_code)
         # print(res.text)
         if res.status_code == 200:
@@ -231,10 +241,8 @@ async def check_price_update_upload_id_status(session, seller_id, upload_id):
                 return False  # Возвращаем False, чтобы код не падал на None
 
         elif res.status_code == 429:
-            await asyncio.sleep(60)
-            return await check_price_update_upload_id_status(session=session,
-                                                             seller_id=seller_id,
-                                                             upload_id=upload_id)
+            logging.warning("WB price rate limit for seller %s", seller_id)
+            return False
 
         elif res.status_code == 401:
             await unauthorised_price_api_identified(session=session,
@@ -256,7 +264,7 @@ async def get_detailed_status_price_update_upload_id(session, seller_id, upload_
                                                         seller_id=seller_id)
         headers = {'Authorization': active_api}
         params = {'limit':10,'uploadID': upload_id}
-        res = requests.get(get_detailed_status_price_update_upload_id_url, headers=headers, params=params, timeout=30)
+        res = await get_price_response(get_detailed_status_price_update_upload_id_url, headers, params)
         print(res.status_code)
         print(res.text)
         if res.status_code == 200:
@@ -270,10 +278,8 @@ async def get_detailed_status_price_update_upload_id(session, seller_id, upload_
                 await send_message_to_admin(f'Ошибка при проверке статуса загрузки цен')
 
         elif res.status_code == 429:
-            await asyncio.sleep(60)
-            await check_price_update_upload_id_status(session=session,
-                                                      seller_id=seller_id,
-                                                      upload_id=upload_id)
+            logging.warning("WB price rate limit for seller %s", seller_id)
+            return False
 
         elif res.status_code == 401:
             await unauthorised_price_api_identified(seller_id=seller_id, wb_api=active_api)

@@ -100,7 +100,8 @@ async def handle_initial_upload(seller_id, active_api, end_of_yesterday):
 
     if not filtered_df.empty:
         logging.info(f'Seller_id: {seller_id}. Сохраняем заказы c {date_from_str}')
-        await bulk_save_orders(seller_id, filtered_df.to_dict('records'))
+        if await bulk_save_orders(seller_id, filtered_df.to_dict('records')) is False:
+            return False
 
     if last_date < end_of_yesterday:
         return await handle_incremental_upload(seller_id=seller_id,
@@ -131,7 +132,8 @@ async def handle_incremental_upload(seller_id, active_api, last_date, end_of_yes
             if not filtered_df.empty:
                 logging.info(
                     f'Seller_id: {seller_id}. Нашли {len(filtered_df)} строк за пропущенный период. Сохраняем...')
-                await bulk_save_orders(seller_id, filtered_df.to_dict('records'))
+                if await bulk_save_orders(seller_id, filtered_df.to_dict('records')) is False:
+                    return False
             else:
                 logging.info(f'Seller_id: {seller_id}. Новых заказов до даты {end_of_yesterday} не найдено.')
         else:
@@ -164,7 +166,7 @@ async def get_orders_data(seller_id, active_api, date_from, flag):
 
     except Exception as e:
         await handle_error(f'Orders data fetch error (seller {seller_id})', e)
-        return pd.DataFrame()
+        raise
 
 
 def process_orders_data(data):
@@ -191,13 +193,11 @@ def process_orders_data(data):
         else:
             df['total_sum'] = 0.0
 
-        group_cols = [
-            'order_date', 'supplier_article', 'nmid',
-            'barcode', 'category', 'subject',
-            'brand', 'techsize'
-        ]
-
+        # Match the unique key used by the per-seller upsert.
+        group_cols = ['order_date', 'barcode']
         agg_dict = {'total_sum': 'sum', 'quantity': 'sum'}
+        for col in ('supplier_article', 'nmid', 'category', 'subject', 'brand', 'techsize'):
+            agg_dict[col] = 'last'
         new_cols = ['totalprice', 'discountpercent', 'spp', 'finishedprice', 'pricewithdisc']
 
         for col in new_cols:
@@ -258,6 +258,7 @@ async def bulk_save_orders(seller_id, orders_data):
 
     except Exception as e:
         await handle_error(f'Bulk save error (seller {seller_id})', e)
+        return False
 
 
 async def bulk_upsert_orders_barcodes(session, seller_id, seller_inn, items):
